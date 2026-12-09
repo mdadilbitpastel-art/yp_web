@@ -836,12 +836,22 @@ const CompaniesList = () => {
                         height={24}
                         style={{ opacity: 0.5, ...(isLight ? { filter: 'brightness(0) saturate(100%) invert(3%) sepia(15%) saturate(4962%) hue-rotate(186deg) brightness(97%) contrast(101%)' } : {}) }}
                       />
-                      <p style={{ color: isLight ? '#040F1F' : 'rgb(144 161 185)', margin: 0, fontWeight: '600' }}>
-                        No companies found
-                      </p>
-                      <p style={{ color: isLight ? '#555' : 'rgb(144 161 185)', margin: 0, fontSize: '12px' }}>
-                        Try adjusting your search or filters
-                      </p>
+                      {activeTab === 'following' && !followingHasActiveFilter ? (
+                        // Not following any companies (no search/filter):
+                        // text uses the "Companies" title colour.
+                        <p style={{ color: isLight ? '#040F1F' : '#ffffff', margin: 0, fontWeight: '600' }}>
+                          Not following any companies yet
+                        </p>
+                      ) : (
+                        <>
+                          <p style={{ color: isLight ? '#040F1F' : 'rgb(144 161 185)', margin: 0, fontWeight: '600' }}>
+                            No companies found
+                          </p>
+                          <p style={{ color: isLight ? '#555' : 'rgb(144 161 185)', margin: 0, fontSize: '12px' }}>
+                            Try adjusting your search or filters
+                          </p>
+                        </>
+                      )}
                     </div>
                   ) : (
                     companiesToRender.map((company: any) => (

@@ -1131,11 +1131,18 @@ const Notifications = () => {
                           style={{ opacity: 0.5 }}
                           color={isLight ? '#040F1F' : '#cbd5e1'}
                         />
-                        <p style={{ color: isLight ? '#040F1F' : 'rgb(144 161 185)', margin: 0, fontWeight: '600' }}>
+                        {/* Title colour ("All Notifications" h1). */}
+                        <p style={{ color: isLight ? '#040F1F' : '#fff', margin: 0, fontWeight: '600' }}>
                           {searchInput && searchInput.length >= 2
                             ? `No results found`
                             : "No notifications yet"}
                         </p>
+                        {!(searchInput && searchInput.length >= 2) && (
+                          // Same colour + opacity as the BellOff icon above.
+                          <p style={{ color: isLight ? '#040F1F' : '#cbd5e1', opacity: isLight ? 0.75 : 0.5, margin: 0, fontSize: '12px' }}>
+                            When you get notifications, they&apos;ll appear here
+                          </p>
+                        )}
                         {searchInput && searchInput.length >= 2 && (
                           <p style={{ color: isLight ? '#555' : 'rgb(144 161 185)', margin: 0, fontSize: '12px' }}>
                             Try a different search term

@@ -16,7 +16,7 @@ import { clearAllListingState } from "@/app/hooks/useListingState";
 import { clearAiSummaryDrafts } from "@/lib/aiSummaryDraft";
 import Avatar from "./Avatar";
 import { useTheme, type ThemePreference, themePreferenceToApi } from "@/context/ThemeContext";
-import { Sun, Moon, Monitor, Trash2, AlertCircle, Mail, ShieldCheck, LogOut, UserRoundX, Lock } from "lucide-react";
+import { Sun, Moon, Monitor, Trash2, AlertCircle, Mail, ShieldCheck, LogOut, Lock, TriangleAlert } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Tooltip } from "@mui/material";
 import { useUpdateProfile } from "@/app/hooks/useUpdateProfile";
@@ -625,10 +625,12 @@ export default function ProfileDropdown({
         isOpen={isDeleteModalOpen}
         onClose={() => setIsDeleteModalOpen(false)}
         onConfirm={handleProceedToTypeDelete}
-        icon={<UserRoundX />}
+        // 30px (inline, beats the shared badge's 24px svg rule) so the
+        // triangle is ~43% of the 60px circle, as in the design reference.
+        icon={<TriangleAlert style={{ width: 30, height: 30 }} />}
         iconVariant="danger"
         title="Delete Account"
-        message="This will permanently delete your account and all associated data. This action cannot be undone."
+        message="This will permanently delete your Young Pro account. This action cannot be undone."
         confirmText="Continue"
         cancelText="Cancel"
       />

@@ -2876,6 +2876,15 @@ select {
   width: calc(100% + 20px);
 }
 
+/* Small screens: react-toastify makes the container full-width here, so the
+   +20px above overflowed the screen (cut off on the left). Fit and centre. */
+@media only screen and (max-width: 480px) {
+  .Toastify__toast {
+    width: calc(100% - 24px);
+    margin: 8px auto 0;
+  }
+}
+
 .custom-autocomplete-dropdown .dropdowm-select-bg {
   top: auto;
   bottom: 100%;

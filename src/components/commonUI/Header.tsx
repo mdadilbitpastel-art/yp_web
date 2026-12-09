@@ -149,6 +149,7 @@ export default function Header() {
 
   const normalizedPath = getNormalizedPath(currentPathname);
   const [pathname, setPathname] = React.useState(normalizedPath);
+  const isProfileActive = pathname.startsWith("/profile/");
 
   const { hasPending: hasPendingConnections } = useHasPendingConnections(normalizedPath === "/connections");
   const { hasUnseen: hasUnseenNotifications, unreadCount: unreadNotificationCount } = useHasUnseenNotifications();
@@ -485,7 +486,12 @@ export default function Header() {
   const drawer = (
     <Box
       sx={{
-        height: "100%",
+        // minHeight (not height) + flexShrink 0: the drawer paper is a
+        // scrolling flex column, so without flexShrink this box shrinks to one
+        // screen-height and the paper's default white shows below it (e.g.
+        // with Settings expanded). Now the gradient covers all the content.
+        minHeight: "100%",
+        flexShrink: 0,
         background: isLight
           ? "linear-gradient(180deg, #ffffff 0%, #f0f4f8 100%)"
           : "linear-gradient(180deg, #1a1a2e 0%, #16213e 100%)",
@@ -668,11 +674,21 @@ export default function Header() {
               borderRadius: "8px",
               py: 1.5,
               px: 2,
+              // Same active style as the nav items above. /profile/* is always
+              // the signed-in user's own profile (others are /user/*).
+              background: isProfileActive
+                ? "linear-gradient(90deg, rgba(84, 51, 255, 0.2) 0%, rgba(32, 189, 255, 0.2) 100%)"
+                : "transparent",
+              border: isProfileActive
+                ? "1px solid rgba(84, 51, 255, 0.3)"
+                : "1px solid transparent",
               transition: "all 0.3s ease",
               "&:hover": {
-                background: isLight
-                  ? "rgba(0, 0, 0, 0.05)"
-                  : "rgba(255, 255, 255, 0.05)",
+                background: isProfileActive
+                  ? "linear-gradient(90deg, rgba(84, 51, 255, 0.3) 0%, rgba(32, 189, 255, 0.3) 100%)"
+                  : isLight
+                    ? "rgba(0, 0, 0, 0.05)"
+                    : "rgba(255, 255, 255, 0.05)",
               },
             }}
           >
@@ -685,7 +701,7 @@ export default function Header() {
               primary="Profile"
               sx={{
                 "& .MuiListItemText-primary": {
-                  fontWeight: 400,
+                  fontWeight: isProfileActive ? 600 : 400,
                   fontSize: "16px",
                   color: isLight ? "#1a1a2e" : "white",
                 },
@@ -1196,6 +1212,11 @@ export default function Header() {
           "& .MuiDrawer-paper": {
             width: 280,
             boxSizing: "border-box",
+            // Same gradient as the drawer content: the paper's scrollbar track
+            // is transparent and showed MUI's default white paper behind it.
+            background: isLight
+              ? "linear-gradient(180deg, #ffffff 0%, #f0f4f8 100%)"
+              : "linear-gradient(180deg, #1a1a2e 0%, #16213e 100%)",
           },
         }}
         ModalProps={{

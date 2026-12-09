@@ -128,13 +128,27 @@ const SharedListModal: React.FC<SharedListModalProps> = ({
                     "transparent";
                 }}
               >
-                {/* Avatar */}
-                <Avatar
-                  imageUrl={sharedUser.profile_image_url}
-                  firstName={sharedUser.first_name}
-                  lastName={sharedUser.last_name}
-                  size={40}
-                />
+                {/* Avatar — light mode only: a solid #888888 circle behind it.
+                    The shared Avatar's faint placeholder (#5c646e at 20%)
+                    then shows as solid grey (~#7f8183), so the white initials are
+                    readable. Opaque colours and photos cover it fully;
+                    dark mode is transparent (unchanged). */}
+                <div
+                  style={{
+                    width: 40,
+                    height: 40,
+                    flexShrink: 0,
+                    borderRadius: "50%",
+                    background: isLight ? "#888888" : "transparent",
+                  }}
+                >
+                  <Avatar
+                    imageUrl={sharedUser.profile_image_url}
+                    firstName={sharedUser.first_name}
+                    lastName={sharedUser.last_name}
+                    size={40}
+                  />
+                </div>
 
                 {/* Name */}
                 <div style={{ flex: 1, minWidth: 0 }}>

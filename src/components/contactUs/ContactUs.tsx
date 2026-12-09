@@ -39,7 +39,7 @@ import {
   clearContactDraft,
 } from '@/lib/contactDraft'
 
-const MESSAGE_LIMIT = 450
+const MESSAGE_LIMIT = 1000
 
 // ── Attachments (optional) ────────────────────────────────────────────────
 // Visitors may attach up to 3 images/videos, each under 4 MB. The accepted
