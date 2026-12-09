@@ -53,6 +53,13 @@ export default function EnterInfoPage() {
     try {
       const response = await forgotPassword("email", value);
 
+      // The action returns failures (e.g. "No account found") instead of
+      // throwing — show the backend message and stay on this page.
+      if (response?.status === "ERROR") {
+        toast.error(response.message || "Failed to send OTP. Please try again.");
+        return;
+      }
+
       toast.success(
         "Verification code sent successfully!"
       );

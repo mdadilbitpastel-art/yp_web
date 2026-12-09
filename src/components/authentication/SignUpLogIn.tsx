@@ -106,7 +106,7 @@ const SignUpLogIn = () => {
             onClick={() => setActiveTab('login')}
             type='button'
           >
-            Login
+            Log in
           </button>
 
           {/* Animated Indicator */}

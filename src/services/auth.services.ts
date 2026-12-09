@@ -52,18 +52,24 @@ export async function forgotPassword(
     { auth: "none" },
   );
 
+  // Failures are RETURNED as { status: "ERROR", message }, not thrown: an
+  // error thrown from a Server Action shows as a dev "Console Error" and its
+  // message is hidden in production builds (user would see a generic text).
   if (res.status !== "OK") {
-    throw new Error(
-      res.message || "An error occurred while processing your request.",
-    );
+    return {
+      status: "ERROR",
+      message: res.message || "An error occurred while processing your request.",
+    };
   }
 
   // The old proxy returned the backend body verbatim; the call site
-  // (forgot-password/page) reads `response.data.user.id`. Preserve the original
-  // service's behaviour of throwing when the backend body itself signals ERROR.
+  // (forgot-password/page) reads `response.data.user.id`.
   const body = (res.data ?? { message: "OK", status: "OK" }) as AuthResponse;
   if (body.status === "ERROR") {
-    throw new Error(body.message || "An error occurred while processing your request.");
+    return {
+      status: "ERROR",
+      message: body.message || "An error occurred while processing your request.",
+    };
   }
   return body;
 }
