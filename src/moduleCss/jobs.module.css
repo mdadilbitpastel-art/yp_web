@@ -1,0 +1,1159 @@
+.side_profile_section {
+  border: 1px solid #a0aec080;
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 15px;
+}
+.side_profile_image {
+  width: 80px;
+  height: 80px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+.filter_autocomplete_option {
+  color: #fff;
+  letter-spacing: 0%;
+  padding: 10px;
+  font-family: var(--font-plus-jakarta);
+
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 5px;
+}
+.side_profile_name {
+  font-family: var(--font-plus-jakarta);
+  font-weight: 600;
+  font-style: SemiBold;
+  font-size: 16px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  color: #ffffff;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+}
+
+.side_profile_degree {
+  font-family: var(--font-dm-sans) !important;
+  font-weight: 300;
+  font-style: Light;
+  font-size: 16px;
+  line-height: 130%;
+  letter-spacing: 0%;
+  color: #ffffff;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+  /* Clamp to 2 lines with trailing ellipsis so a runaway degree
+     string doesn't blow up the sidebar card. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side_profile_location {
+  font-family: var(--font-dm-sans) !important;
+  font-weight: 300;
+  font-style: Light;
+  font-size: 12px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  color: #a0aec0;
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: flex-start;
+  gap: 2px;
+  align-items: center;
+}
+.side_job_navigation {
+  border: 1px solid #a0aec080;
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+.side_job_navigation_btn {
+  font-family: var(--font-plus-jakarta);
+  font-weight: 400;
+  font-style: Regular;
+  font-size: 14px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  color: #a0aec0;
+  cursor: pointer;
+  margin-bottom: 8px;
+  transition: all 0.3s ease-in-out;
+}
+.side_job_navigation_btn.active,
+.side_job_navigation_btn:hover {
+  color: #ffffff;
+}
+
+/* The ⓘ is rendered inside the tab button, so hovering the icon also satisfies
+   `.side_job_navigation_btn:hover` and lights up the "Recommended (n)" label.
+   Hold the label at its resting colour while the pointer is on the icon.
+   `:global` is required — `info-button` is a plain global class, and CSS
+   Modules would otherwise hash it and never match. */
+.side_job_navigation_btn:not(.active):hover:has(:global(.info-button):hover) {
+  color: #a0aec0;
+}
+.side_recomended_job {
+  border: 1px solid #a0aec080;
+  border-radius: 16px;
+  padding: 16px;
+  /* margin-bottom: 15px; */
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+
+  /* max-height: 635px; */
+}
+
+.sidebar_main_section {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+/* Company icon tile — mirrors the Job-Listing card logo (white padded tile
+   with border + shadow) so the recommended-jobs logo reads as a company icon. */
+.side_recomended_job_item_logo {
+  flex-shrink: 0;
+  align-self: center;
+  display: inline-flex;
+  padding: 4px;
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  line-height: 0;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.side_recomended_job_item:hover .side_recomended_job_item_logo {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.26);
+}
+/* Contain (not crop) so wide/tall logos render whole inside the tile. */
+.side_recomended_job_item_logo_img {
+  object-fit: contain !important;
+}
+.side_recomended_job_information {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+/* Info column must grow to fill the row so its children (incl. the location
+   chip row, which measures `width: 100%`) get a definite width instead of
+   shrink-wrapping to their own content. Mirrors the main listing's
+   `jobListing_job_item_headtext`. */
+.side_recomended_job_item_info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.side_recomended_job_item_btns {
+  display: flex;
+  gap: 10px;
+  justify-content: end;
+  align-items: center;
+  margin-top: 10px;
+}
+.side_recomended_job_item {
+  position: relative;
+  border: 1px solid #a0aec080;
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 10px;
+  cursor: pointer;
+  transition: transform 0.3s ease, border-color 0.3s ease,
+    background-color 0.3s ease;
+}
+
+/* Hover lift + cyan border. Uses translateY (not scale) so the card never
+   grows past the narrow sidebar's width and clips against the scroll edge. */
+.side_recomended_job_item:hover {
+  border-color: #20bdff;
+  transform: translateY(-3px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  z-index: 2;
+}
+.recommendedapplyBtn {
+  font-family: var(--font-plus-jakarta);
+  font-weight: 600;
+  font-style: SemiBold;
+  font-size: 16px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  text-align: center;
+  color: #ffffff;
+  cursor: pointer;
+  transition: all 0.3s ease-in-out;
+  background: linear-gradient(90deg, #5433ff 0%, #23b8ff 100%);
+  border-radius: 80px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border: none;
+  outline: none;
+  width: 50%;
+  height: 40px;
+  margin-bottom: 0px;
+}
+.recommendedapplyBtn:disabled {
+  background: linear-gradient(
+    91.37deg,
+    rgba(84, 51, 255, 0.3) 3.68%,
+    rgba(32, 189, 255, 0.3) 95.65%
+  );
+}
+.jobListing_apply_button {
+  font-family: var(--font-plus-jakarta);
+  font-weight: 600;
+  font-style: SemiBold;
+  font-size: 16px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  text-align: center;
+  color: #ffffff;
+  cursor: pointer;
+  transition: all 0.3s ease-in-out;
+  background: linear-gradient(90deg, #5433ff 0%, #23b8ff 100%);
+  border-radius: 80px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border: none;
+  outline: none;
+  width: 140px;
+  height: 36px;
+  margin-bottom: 0px;
+}
+.jobListing_apply_button:disabled {
+  background: linear-gradient(
+    91.37deg,
+    rgba(84, 51, 255, 0.3) 3.68%,
+    rgba(32, 189, 255, 0.3) 95.65%
+  );
+}
+.recommendedsaveJobBtn {
+  font-family: var(--font-plus-jakarta);
+  font-weight: 600;
+  font-style: SemiBold;
+  font-size: 16px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  text-align: center;
+  color: #ffffff;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.3s ease-in-out;
+  background: linear-gradient(#040f1f, #040f1f) padding-box,
+    linear-gradient(91.13deg, #5433ff 2.22%, #20bdff 97.08%) border-box;
+  border: 1px solid transparent;
+  border-radius: 80px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border: none;
+  outline: none;
+  width: 50%;
+  height: 40px;
+  margin-bottom: 0px;
+}
+.jobListing_save_button {
+  font-family: var(--font-plus-jakarta);
+  font-weight: 600;
+  font-style: SemiBold;
+  font-size: 16px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  text-align: center;
+  color: #ffffff;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.3s ease-in-out;
+  background: linear-gradient(#040f1f, #040f1f) padding-box,
+    linear-gradient(91.13deg, #5433ff 2.22%, #20bdff 97.08%) border-box;
+  border: 1px solid transparent;
+  border-radius: 80px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border: none;
+  outline: none;
+  width: 140px;
+  height: 36px;
+  margin-bottom: 0px;
+}
+.recommendedsaveJobBtn.activeactive {
+  background: linear-gradient(90deg, #5433ff 0%, #23b8ff 100%);
+}
+.side_recomended_job_item_info_title {
+  font-family: var(--font-dm-sans);
+  font-weight: 700;
+  font-style: Bold;
+  font-size: 16px;
+  line-height: 1.2;
+  letter-spacing: 0%;
+  color: #ffffff;
+  margin-bottom: 8px;
+}
+.side_recomended_job_item_info_company {
+  font-family: var(--font-dm-sans);
+  font-weight: 400;
+  font-style: Regular;
+  font-size: 14px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  color: #a0aec0;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+}
+.side_recomended_job_item_info_location {
+  font-family: var(--font-dm-sans);
+  font-weight: 400;
+  font-style: Regular;
+  font-size: 12px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  color: #a0aec0;
+  display: flex;
+  justify-content: flex-start;
+  gap: 2px;
+  align-items: center;
+}
+.jobListing_main_section {
+  border: 1px solid #a0aec080;
+  border-radius: 16px;
+  padding: 16px;
+  overflow: hidden;
+  background: rgba(2, 12, 25, 0.33);
+}
+.jobListing_main_section_title {
+  font-family: var(--font-plus-jakarta);
+  font-weight: 500;
+  font-style: Medium;
+  font-size: 20px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  color: #ffffff;
+  /* margin-bottom: 15px; */
+  word-break: break-word;
+}
+.jobListing_job_item {
+  position: relative;
+  border: 1px solid #a0aec080;
+  background: #020c1954;
+  padding: 14px;
+  margin-bottom: 15px;
+  border-radius: 16px;
+  cursor: pointer;
+  /* Consistent baseline height so cards WITHOUT a location don't collapse to
+     the right column (timestamp + buttons) and cram the buttons together —
+     the extra room lets the buttons sit clearly below the timestamp chip. */
+  /* min-height: 168px; */
+  transition: transform 0.3s ease, border-color 0.3s ease,
+    background-color 0.3s ease;
+}
+
+.jobListing_job_item:hover {
+  border-color: #20bdff;
+  transform: scale(1.02);
+  /* Lift the scaled card above its neighbours so the next card (painted later
+     in the DOM) can't crop the hovered card's bottom edge / location chip. */
+  z-index: 2;
+}
+
+/* Featured job card: a gold corner strip pinned to the card's top-left edge.
+   The card gets extra top padding so the strip never overlaps the logo. */
+.jobListing_job_item.jobListing_job_item_featured {
+  padding-top: 38px;
+}
+
+.jobListing_job_item.jobListing_job_item_featured:not(:hover) {
+  border-color: #f5b94280;
+}
+
+.jobListing_featured_strip {
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px 5px 10px;
+  border-radius: 16px 0 12px 0;
+  background: linear-gradient(90deg, #f5b942 0%, #f08c2b 100%);
+  color: #1a1203;
+  font-family: var(--font-plus-jakarta);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-transform: uppercase;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(240, 140, 43, 0.35);
+}
+
+.jobListing_featured_strip svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+:global(:root:not(.dark)) .jobListing_job_item.jobListing_job_item_featured:not(:hover) {
+  border-color: #f0b54a;
+}
+
+:global(:root:not(.dark)) .jobListing_featured_strip {
+  color: #2a1a00;
+  box-shadow: 0 2px 8px rgba(240, 140, 43, 0.25);
+}
+
+/* Recommended-sidebar variant: the sidebar cards sit inside `overflow-y: auto`
+   scroll areas, so the default `scale(1.02)` hover above gets clipped at the
+   container edges. Override it with a vertical lift + soft shadow (no scale, so
+   nothing is clipped) — matches the sidebar's original hover feel. Placed after
+   the rule above so it wins at equal specificity. */
+.jobcard_sidebar:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+/* Recommended-sidebar variant: smaller title (16px vs the 18px main-listing
+   title). Scoped via `.jobcard_sidebar` so only the sidebar cards are affected. */
+.jobcard_sidebar .jobListing_job_item_title {
+  font-size: 16px;
+}
+
+/* Card entrance animation. Uses the standalone `translate` property (not
+   `transform`) for the rise so it never conflicts with the hover
+   `transform: scale(1.02)` above. */
+.jobListing_job_item_animated {
+  animation: jobCardRise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes jobCardRise {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* Posted-time chip — matches the Resource card timestamp pill. */
+.jobListing_posted_chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f172b;
+  border-radius: 20px;
+  padding: 4px 11px;
+  font-family: var(--font-plus-jakarta);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  margin-bottom: 12px;
+}
+
+.jobListing_posted_chip svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: #5b8cff;
+}
+
+:global(:root:not(.dark)) .jobListing_posted_chip {
+  background: #eef3ff;
+  color: #1c2433;
+  box-shadow: none;
+  border: 1px solid #d6e0f5;
+}
+
+:global(:root:not(.dark)) .jobListing_posted_chip svg {
+  color: #356fee;
+}
+
+/* Short description snippet — clamped to two lines like the mobile card. */
+.jobListing_job_item_desc {
+  margin: 0;
+  font-family: var(--font-dm-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  color: #a0aec0;
+  /* display: -webkit-box;
+  -webkit-line-clamp: 2; */
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jobListing_job_item_animated {
+    animation: none;
+  }
+}
+.jobListing_main_section_wrapper,
+.sidebar_main_section,
+.jobListing_main_section {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.jobListing_job_list {
+  overflow-y: scroll;
+  /* Horizontal room (offset by the negative margin so cards stay aligned) so
+     the card hover scale-up isn't clipped by this scroll container. */
+  padding: 6px 10px;
+  margin: 0 -8px;
+}
+.jobListing_job_item_title {
+  font-family: var(--font-plus-jakarta);
+  font-weight: 700;
+  font-style: SemiBold;
+  font-size: 18px;
+  line-height: 1.3;
+  letter-spacing: 0%;
+  color: #ffffff;
+  /* Full-width header row — the company logo/name sits BELOW this, never
+     beside it, so the title is never overlapped. */
+  display: block;
+  width: 100%;
+  margin: 0;
+}
+.jobListing_job_item_company {
+  font-family: var(--font-dm-sans);
+  font-weight: 400;
+  font-style: Regular;
+  letter-spacing: 0%;
+  color: #a0aec0;
+  margin-bottom: 0;
+  font-size: 14px;
+  line-height: 16px;
+  /* Building icon + company name on one line; name truncates with ellipsis. */
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Company name that NAVIGATES to the company page. Brand violet in BOTH
+   themes, matching the mobile app: as muted grey it read as plain meta text
+   and nothing marked it as clickable.
+   A separate modifier because the base class above is also borrowed for
+   non-clickable text (e.g. the notification message in Notifications.tsx),
+   which must stay grey. */
+.jobListing_job_item_company_link {
+  color: #5433ff;
+  font-weight: 500;
+}
+
+.jobListing_job_item_company_link:hover span {
+  text-decoration: underline;
+}
+
+.jobListing_job_item_company span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.jobListing_job_item_company_icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+/* .jobListing_job_item_company:hover
+{
+  scale: 1.06;
+} */
+
+/* .jobListing_job_item_location::after {
+position: absolute;
+top: 0;
+left: -8px;
+content: "";
+width: 1.5px;
+height: calc(100%);
+background: #ffffff;
+} */
+
+.jobListing_job_item_location {
+  font-family: var(--font-dm-sans);
+  font-weight: 300;
+  font-style: Light;
+  font-size: 12px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  color: #a0aec0;
+  margin-bottom: 0px;
+  position: relative;
+  text-transform: capitalize;
+}
+.jobListing_job_item_description {
+  font-family: var(--font-dm-sans);
+  font-weight: 300;
+  font-style: Light;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0%;
+  color: #fff;
+  margin-bottom: 0px;
+  position: relative;
+  margin-top: 6px;
+  text-transform: capitalize;
+}
+.jobListing_job_item_location span {
+  font-family: var(--font-dm-sans);
+  font-weight: 300;
+  font-style: Light;
+  font-size: 12px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  color: #a0aec0;
+  margin-bottom: 0px;
+  position: relative;
+}
+
+
+.jobListing_job_item_logo img {
+  width: 80px;
+  height: 80px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+.jobListing_job_item_btns {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-direction: column;
+  /* Fixed-width (120px) action buttons must never be squeezed by a wide
+     middle column — keep them at full size so they can't overlap/clip. */
+  flex-shrink: 0;
+  /* Vertically center the buttons in the space below the timestamp chip. */
+  margin: auto 0;
+}
+/* Shared logo wrapper — kept minimal so Company / Notifications / skeleton
+   cards (which reuse this class) are unaffected by the Job-Listing redesign. */
+.jobListing_job_item_logo {
+  flex-shrink: 0;
+}
+
+/* ===== Job-Listing card (scoped classes, not shared) ===== */
+
+/* Rounded-square logo tile, sized to span the title/company/location block.
+   The white backing + padding give every company logo a consistent surface. */
+.jobListing_card_logo {
+  flex-shrink: 0;
+  cursor: pointer;
+  align-self: center;
+  display: inline-flex;
+  padding: 4px;
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  line-height: 0;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.jobListing_card_logo:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.26);
+}
+
+/* Contain (not crop) so wide/tall logos render whole inside the tile. */
+.jobListing_job_item_logo_img {
+  object-fit: contain !important;
+}
+
+/* Shared row layout — restored to the original so Company / Notifications /
+   skeleton cards stay in a row. */
+.jobListing_job_item_main {
+  display: flex;
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 16px;
+}
+
+.companyCardGroup {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+@media screen and (max-width: 480px) {
+  .companyCardGroup {
+    flex-basis: 100%;
+  }
+}
+
+/* Vertical Job-Listing card: header row, then full-width chip / description /
+   footer rows — every row shares the card's left edge. */
+.jobListing_card_main {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+/* Row 1: circle logo | (title + company) | save button */
+.jobListing_job_item_header {
+  display: flex;
+  align-items: start;
+  gap: 14px;
+}
+
+/* Title with the company name stacked directly beneath it */
+.jobListing_job_item_headtext {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.jobListing_job_item_company {
+  cursor: pointer;
+}
+
+.jobListing_job_item_location_row {
+  margin-top: 0;
+  /* Stretch to the full column width. The parent head-text column uses
+     `align-items: flex-start`, which would otherwise shrink-wrap this row to
+     its own content. JobLocations measures `width: 100%` of this row to decide
+     how many chips fit, so a shrink-wrapped width feeds it the width of the
+     chips it is *already* showing — a feedback loop that ratchets the visible
+     count down to 1 (e.g. "London, UK +3" instead of the intended 3 + "+1").
+     A definite full width breaks that loop. */
+  width: 100%;
+  min-width: 0;
+}
+
+/* Row 5: job sector (left) + View details link (right) */
+.jobListing_job_item_footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+:global(:root:not(.dark)) .jobListing_job_item_footer {
+  border-top-color: rgba(0, 0, 0, 0.08);
+}
+
+/* "View details →" text link (mobile-app style) */
+.jobListing_view_details {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  padding: 4px 0;
+  cursor: pointer;
+  color: #4ea8ff;
+  font-family: var(--font-plus-jakarta);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: gap 0.18s ease, color 0.18s ease;
+}
+
+.jobListing_view_details svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  transition: transform 0.18s ease;
+}
+
+.jobListing_view_details:hover {
+  color: #7cc0ff;
+  gap: 9px;
+}
+
+.jobListing_view_details:hover svg {
+  transform: translateX(2px);
+}
+
+.jobListing_view_details_applied {
+  color: #8b97a8;
+  cursor: default;
+}
+
+.jobListing_view_details_applied:hover {
+  color: #8b97a8;
+  gap: 6px;
+}
+
+.jobListing_view_details_applied:hover svg {
+  transform: none;
+}
+
+:global(:root:not(.dark)) .jobListing_view_details {
+  color: #356fee;
+}
+
+:global(:root:not(.dark)) .jobListing_view_details:hover {
+  color: #2453c4;
+}
+
+:global(:root:not(.dark)) .jobListing_view_details_applied {
+  color: #667085;
+}
+
+/* ---- Meta chips row (posted time + employment type) ---- */
+.jobListing_job_item_chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.jobListing_chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #0b1f37;
+  border: 1px solid #2a4e79;
+  color: #e9f1fb;
+  border-radius: 4px;
+  padding: 6px 12px;
+  font-family: var(--font-plus-jakarta);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.jobListing_chip svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: #4ea8ff;
+}
+
+:global(:root:not(.dark)) .jobListing_chip {
+  background: #eef3ff;
+  border-color: #d6e0f5;
+  color: #1c2433;
+}
+
+:global(:root:not(.dark)) .jobListing_chip svg {
+  color: #356fee;
+}
+
+/* ---- Job sector (bottom meta, briefcase icon) ---- */
+.jobListing_sector_chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+  color: #8b97a8;
+  font-family: var(--font-dm-sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.jobListing_sector_chip svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0.85;
+}
+
+:global(:root:not(.dark)) .jobListing_sector_chip {
+  color: #667085;
+}
+
+/* ---- Bookmark save icon button (top-right) ---- */
+.jobListing_bookmark_btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #c7d2e0;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.18s ease, border-color 0.18s ease,
+    color 0.18s ease, transform 0.18s ease;
+}
+
+.jobListing_bookmark_btn:hover {
+  background: rgba(84, 51, 255, 0.12);
+  border-color: rgba(84, 140, 255, 0.5);
+  transform: translateY(-1px);
+}
+
+.jobListing_bookmark_btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+  transform: none;
+}
+
+.jobListing_bookmark_btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Only the bookmark glyph fills (via currentColor) — the box stays neutral. */
+.jobListing_bookmark_active {
+  color: #5b8cff;
+}
+
+:global(:root:not(.dark)) .jobListing_bookmark_btn {
+  background: #ffffff;
+  border-color: #d6e0f5;
+  color: #475467;
+}
+
+:global(:root:not(.dark)) .jobListing_bookmark_active {
+  color: #356fee;
+}
+
+.jobListing_spin {
+  width: 20px;
+  height: 20px;
+  animation: jobListing_spin 0.8s linear infinite;
+}
+
+@keyframes jobListing_spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Right column: timestamp pinned top-right, buttons centered below it */
+.jobListing_job_item_right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.side_recomended_job h4 {
+  font-family: var(--font-plus-jakarta);
+  font-weight: 500;
+  font-style: Medium;
+  font-size: 20px;
+  line-height: 100%;
+  letter-spacing: 0%;
+  color: #ffffff;
+}
+.jobListing_job_list_header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+  position: relative;
+}
+.jobListing_job_list_header_left {
+  display: flex;
+  justify-content: start;
+  align-items: center;
+  gap: 16px;
+}
+
+.jobListing_main_section {
+  display: flex;
+  flex-direction: column;
+  /* max-height: 570px; */
+}
+.jobListing_job_list_header {
+  flex-shrink: 0;
+}
+.jobListing_job_list {
+  flex-grow: 1;
+  overflow-y: scroll;
+}
+.jobListing_job_item_meta {
+  display: flex;
+  justify-content: start;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+.side_recomended_job_list_wrapper {
+  overflow-y: auto;
+  flex: 1;
+  padding-right: 8px;
+  margin-right: -8px;
+  padding-top: 15px;
+}
+
+.jobListing_main_section {
+  max-height: 1120px;
+}
+.jobListing_job_item:last-child {
+  margin-bottom: 0;
+}
+
+.jobListing_job_item_location svg {
+  min-width: 9px;
+}
+
+@media screen and (max-width: 1366px) {
+  /* .side_recomended_job_information {
+    flex-wrap: wrap;
+  } */
+}
+@media screen and (max-width: 1280px) {
+  .jobListing_job_item_main {
+    flex-wrap: wrap;
+  }
+  .jobListing_job_item_btns {
+    margin-left: auto;
+  }
+  .side_recomended_job_item_btns {
+    justify-content: flex-end;
+  }
+}
+/* @media screen and (max-width:991px) {
+  .jobListing_job_item_location:after {
+    content: unset;
+}
+  .jobListing_job_item_company:after {
+    content: "";
+    background: #fff;
+    width: 1.5px;
+    height: 100%;
+    position: absolute;
+    top: 0;
+    right: -9px;
+} 
+
+}
+*/
+
+@media screen and (max-width: 767px) {
+  .jobListing_job_item_btns {
+    margin-left: unset;
+    width: 100%;
+  }
+  .jobListing_job_item_meta {
+    flex-wrap: wrap;
+  }
+  .jobListing_job_list_header {
+    row-gap: 20px;
+  }
+  .jobListing_job_list_header > div {
+    width: 100%;
+  }
+  .jobListing_job_item_main > div {
+    width: 100%;
+  }
+  .jobListing_job_item_logo {
+    max-width: 89px;
+  }
+  .side_recomended_job_information {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .side_recomended_job_item_info {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .side_recomended_job_item_btns {
+    justify-content: center;
+  }
+}
+
+.jobListing_job_item_title {
+  /* Show the full title (wraps onto multiple lines instead of fading/clamping
+     to a single line). Long unbroken tokens still break so they can't overflow
+     the card. */
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.light_side_profile_location {
+  border: 0.88px solid #3960fb1a;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 3px;
+  font-family: DM Sans;
+  font-weight: 500;
+  font-style: Medium;
+  font-size: 12px;
+  leading-trim: NONE;
+  line-height: 100%;
+  letter-spacing: 0%;
+  background-color: #3960FB0D;
+  border-radius: 4px;
+  padding: 6px 10px;
+  color: #3960FB;
+  margin-bottom: 0px;
+  vertical-align: middle;
+  width: fit-content;
+  max-width: 100%;
+}
+.light_side_profile_location > span:first-child,
+.light_side_profile_location > svg {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.light_side_profile_location :global(.location-badge-text) {
+  margin: 0;
+}
+
+:global(:root:not(.dark)) .jobListing_job_item {
+  border: 1.5px solid #A0AEC080;
+  background-color: #F4F6FF;
+}
+
+:global(:root:not(.dark)) .jobListing_job_item:hover {
+  border: 1.5px solid #1C98F7;
+}
+
+:global(:root:not(.dark)) .jobListing_main_section{
+  border: 1.5px solid #A0AEC080;
+  background-color: transparent  ;
+}
+/* :global(:root:not(.dark)) .jobListing_job_item_logo{
+  background: #040F1F;
+  border-radius: 12px;
+} */
