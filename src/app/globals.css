@@ -311,6 +311,22 @@ body {
   overflow: visible;
 }
 
+/* Onboarding card hugs its content at every phone/tablet width, cancelling the
+   shared 650-700px min-height floors so short steps don't leave a blank gap
+   below the buttons. Scoped to onboarding only (mirrors auth-compact). */
+.content-signup-card.onboarding-card {
+  min-height: auto;
+}
+
+/* On steps that show Back + Save side by side each button is only half-width,
+   so on narrow phones "Save & Continue" would clip. Keep the label on one line
+   and scale the text down with viewport width so it always fits; only applies
+   when the Back button is present (not the full-width step 1 button). */
+.onboarding-nav:has(> button.btn-gradient) .btn-gradient {
+  white-space: nowrap;
+  font-size: clamp(12px, 3.5vw, 16px);
+}
+
 .content-signup-card:before {
   content: '';
   position: absolute;
@@ -1872,6 +1888,15 @@ select {
   width: 100% !important;
 }
 
+/* The light-mode rule above re-asserts font-size: 16px, which outweighs the
+   theme-agnostic Back+Save fit rule. Re-apply the same fit here at matching
+   specificity so "Save & Continue" scales to fit on narrow phones in light
+   mode too; downward/dark behaviour is unchanged. */
+:root:not(.dark) .onboarding-nav:has(> button.btn-gradient) .btn-gradient {
+  white-space: nowrap;
+  font-size: clamp(12px, 3.5vw, 16px);
+}
+
 :root:not(.dark) .form-onbording .form-subtitle {
   color: #040F1F;
 }
@@ -2957,6 +2982,14 @@ input:-webkit-autofill {
 .dark .custom-dropdown-autocomplete ul li:hover {
   background: #146d9c !important;
   color: #fff !important;
+}
+/* Keep an already-selected option's colour on hover so the generic hover rule
+   above doesn't repaint it — on touch the sticky hover otherwise made a
+   just-tapped item look lighter until the next tap. Light mode only; dark
+   mode's hover colour already matches its selected colour, so it is left as is. */
+:root:not(.dark) .multi-select-dropdown-main li button.is-selected:hover {
+  background: rgba(53, 111, 238, 0.2) !important;
+  color: #1a1a2e !important;
 }
 .error-message {
   color: red !important;

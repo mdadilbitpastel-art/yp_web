@@ -7,6 +7,7 @@ import React, {
   useState,
   useRef,
   useEffect,
+  useLayoutEffect,
   useMemo,
   KeyboardEvent,
 } from "react";
@@ -70,6 +71,12 @@ export default function Autocomplete({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // Open upward only when the panel would not fit below (mirrors
+  // CustomSelectDropdown). Measured against the viewport, so it adapts to any
+  // device; stays downward whenever there is room — unchanged from before.
+  const [dropUp, setDropUp] = useState(false);
 
   /* -----------------------------
      Sync external value
@@ -83,6 +90,37 @@ export default function Autocomplete({
   ----------------------------- */
   useEffect(() => {
     if (!open) setDropdownSearch("");
+  }, [open]);
+
+  /* -----------------------------
+     Flip above when there isn't room below (runs before paint, so no flash).
+     Kept pinned while the page scrolls/resizes.
+  ----------------------------- */
+  useLayoutEffect(() => {
+    if (!open) {
+      setDropUp(false);
+      return;
+    }
+
+    const decide = () => {
+      const input = inputRef.current;
+      if (!input) return;
+      const rect = input.getBoundingClientRect();
+      const listHeight = listRef.current?.offsetHeight ?? 0;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const spaceAbove = rect.top;
+      // Only flip up when the panel genuinely overflows below AND there is more
+      // room above; otherwise keep the original downward behaviour.
+      setDropUp(listHeight > spaceBelow && spaceAbove > spaceBelow);
+    };
+
+    decide();
+    window.addEventListener("resize", decide);
+    window.addEventListener("scroll", decide, true);
+    return () => {
+      window.removeEventListener("resize", decide);
+      window.removeEventListener("scroll", decide, true);
+    };
   }, [open]);
 
   /* -----------------------------
@@ -276,7 +314,8 @@ export default function Autocomplete({
       {/* ---------------- DROPDOWN ---------------- */}
       {open && (
         <ul
-          className={cn("absolute z-50 mt-1 w-full bg-white border rounded-xl shadow-lg max-h-72 overflow-hidden dropdowm-select-bg", customClassDropdown)}
+          ref={listRef}
+          className={cn("absolute z-50 w-full bg-white border rounded-xl shadow-lg max-h-72 overflow-hidden dropdowm-select-bg", dropUp ? "bottom-full mb-1" : "mt-1", customClassDropdown)}
           // className={cn(
           //   "absolute z-50 mt-1 w-full bg-white border rounded-xl shadow-lg max-h-72 overflow-hidden dropdowm-select-bg",
           //   dropdownClassName,
