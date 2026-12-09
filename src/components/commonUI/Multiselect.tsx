@@ -304,7 +304,7 @@ const MultiSelectDropdown = ({
                     className={cn(
                       "w-full text-left px-3 py-2 transition-colors truncate",
                       selectedItems.some((item) => item.value === option.value)
-                        ? "bg-[#356FEE] text-white hover:bg-[#356FEE] dark:bg-[#146d9c] dark:hover:bg-[#146d9c]"
+                        ? "is-selected bg-[#356FEE]/20 hover:bg-[#356FEE]/20 dark:bg-[#146d9c] dark:text-white dark:hover:bg-[#146d9c]"
                         : "hover:bg-blue-50",
                     )}
                   >

@@ -1258,7 +1258,7 @@ export default function StepperForm() {
 
   return (
     <AuthBackground>
-      <AuthCard>
+      <AuthCard className="onboarding-card">
         <form
           ref={onboardingRootRef}
           className="form-onbording"
@@ -1593,6 +1593,7 @@ export default function StepperForm() {
 
                     <Tooltip
                       position="top-right"
+                      portal
                       className="custom-onboarding-tooltip"
                       content={
                         <div>
@@ -1883,10 +1884,12 @@ export default function StepperForm() {
                       </label>
                       <Tooltip
                         position="top-right"
+                        portal
                         className="custom-onboarding-tooltip"
                         content={
                           <div>
-                            <p className="font-semibold mb-1">
+                            <p className="font-semibold mb-1">Top skills</p>
+                            <p>
                                Add up to 10 of your strongest skills. Search to pick from the list, or type your own to add a custom skill. <br />
                 We use this to recommend relevant jobs, events and employers.
                             </p>
@@ -1958,7 +1961,7 @@ export default function StepperForm() {
                       className="w-full pl-6 pr-4 py-3 resize-none"
                       placeholder="Please tell us about your current situation*"
                     />
-                    <p className="text-xs text-[#A0AEC0] mt-1 text-right">
+                    <p className="text-xs text-[#475569] dark:text-[#A0AEC0] mt-1 text-right">
                       {formData.currentSituation.trim().length}/500
                     </p>
                   </div>
@@ -2021,7 +2024,7 @@ export default function StepperForm() {
 
           {/* Navigation Buttons */}
 
-          <div className="flex justify-between items-center form-area gap-2.5">
+          <div className="flex justify-between items-center form-area gap-2.5 onboarding-nav">
             {currentStep > 0 && (
               <button
                 type="button"
@@ -2035,7 +2038,7 @@ export default function StepperForm() {
 
             {/* RIGHT SIDE BUTTONS */}
             <div className="w-full">
-              {/* Step 0 → Only Save & Next */}
+              {/* Step 0 → Only Save & Continue */}
               {isMounted && currentStep === 0 && (
                 <button
                   type="submit"
@@ -2049,7 +2052,7 @@ export default function StepperForm() {
                     }
                   `}
                 >
-                  {isCheckingPhone ? "Checking…" : "Save & Next"}
+                  {isCheckingPhone ? "Checking…" : "Save & Continue"}
                 </button>
               )}
 
