@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import { useSession } from "next-auth/react";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Info } from "lucide-react";
 import { CustomModal } from "../modals/CustomModal";
+import Tooltip from "./ToolTip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,6 +37,15 @@ const validatePassword = (pwd: string) => {
 
   return "";
 };
+
+// Shown in the New Password tooltip — same list as the signup form.
+const PASSWORD_RULES = [
+  "At least 8 characters",
+  "At least one uppercase letter (A-Z)",
+  "At least one lowercase letter (a-z)",
+  "At least one number (0-9)",
+  "At least one special character (@$!%*?&#^)",
+];
 
 type FieldKey = "current" | "new" | "confirm";
 
@@ -136,10 +146,12 @@ export default function ChangePasswordModal({ open, onOpenChange }: Props) {
   const renderField = (
     key: FieldKey,
     label: string,
+    placeholder: string,
     value: string,
     onChange: (v: string) => void,
     autoComplete: string,
     error?: string,
+    showRules?: boolean,
   ) => (
     <div className="space-y-2 form-input-custom">
       <Label htmlFor={`${key}Password`}>{label}</Label>
@@ -149,17 +161,44 @@ export default function ChangePasswordModal({ open, onOpenChange }: Props) {
           name={`${key}Password`}
           type={visible[key] ? "text" : "password"}
           autoComplete={autoComplete}
-          placeholder={label}
+          placeholder={placeholder}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           disabled={isSubmitting}
-          className="pr-11"
+          className={showRules ? "pr-16" : "pr-11"}
         />
+        {showRules && (
+          <span className="absolute right-11 top-1/2 -translate-y-1/2 flex items-center">
+            <Tooltip
+              portal
+              position="top"
+              content={
+                <div>
+                  <p className="font-semibold mb-1">Password must contain:</p>
+                  <ul className="list-disc list-inside space-y-1">
+                    {PASSWORD_RULES.map((rule) => (
+                      <li key={rule}>{rule}</li>
+                    ))}
+                  </ul>
+                </div>
+              }
+            >
+              <button
+                type="button"
+                tabIndex={0}
+                aria-label="Password requirements"
+                className="flex items-center cursor-pointer"
+              >
+                <Info size={16} />
+              </button>
+            </Tooltip>
+          </span>
+        )}
         <button
           type="button"
           aria-label={visible[key] ? "Hide password" : "Show password"}
           onClick={() => setVisible((v) => ({ ...v, [key]: !v[key] }))}
-          className="absolute right-4 top-1/2 -translate-y-1/2 cursor-pointer"
+          className="absolute right-4 top-1/2 -translate-y-1/2 flex items-center cursor-pointer"
         >
           {visible[key] ? <Eye size={18} /> : <EyeOff size={18} />}
         </button>
@@ -173,11 +212,6 @@ export default function ChangePasswordModal({ open, onOpenChange }: Props) {
       open={open}
       onOpenChange={handleOpenChange}
       title="Change Password"
-      description={
-        isSocialLogin
-          ? "Choose a new password. Enter your current password only if you have set one."
-          : "Enter your current password and choose a new one."
-      }
       width="max-w-md"
       contentClassName="backdrop-blur-xl border shadow-2xl !rounded-xl bg-white border-gray-200 text-gray-900 [&_*]:text-gray-900 dark:bg-gradient-to-br dark:from-blue-600/20 dark:via-blue-500/15 dark:to-blue-700/20 dark:border-white/20 dark:text-white dark:[&_*]:text-white"
       footer={
@@ -206,7 +240,8 @@ export default function ChangePasswordModal({ open, onOpenChange }: Props) {
       <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-6">
         {renderField(
           "current",
-          isSocialLogin ? "Current Password" : "Current Password",
+          "Current Password",
+          "Enter current password",
           currentPassword,
           setCurrentPassword,
           "current-password",
@@ -214,14 +249,17 @@ export default function ChangePasswordModal({ open, onOpenChange }: Props) {
         {renderField(
           "new",
           "New Password",
+          "Enter new password",
           newPassword,
           setNewPassword,
           "new-password",
           newPasswordError,
+          true,
         )}
         {renderField(
           "confirm",
           "Confirm Password",
+          "Re-enter password",
           confirmPassword,
           setConfirmPassword,
           "new-password",
