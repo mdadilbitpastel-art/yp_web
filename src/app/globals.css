@@ -1992,6 +1992,12 @@ select {
   color: #040F1F;
 }
 
+/* Onboarding DOB: today anchor as a solid white circle (dark panel, both themes). Selection still overrides. */
+.onboarding-card .rdp-today button:not([data-selected-single="true"]) {
+  background-color: #ffffff !important;
+  color: #040F1F !important;
+}
+
 :root:not(.dark) .rdp-selected button,
 :root:not(.dark) .rdp-day button[data-selected-single="true"] {
   background: linear-gradient(90deg, #356fee 0%, #1c98f7 100%) !important;

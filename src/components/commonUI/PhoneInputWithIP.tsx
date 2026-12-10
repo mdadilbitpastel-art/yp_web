@@ -4,7 +4,12 @@
 import React, { useState } from "react";
 import PhoneInput from "react-phone-number-input";
 // import "react-phone-number-input/style.css";
-import { isValidPhoneNumber, parsePhoneNumber } from "libphonenumber-js";
+import {
+  isValidPhoneNumber,
+  parsePhoneNumber,
+  getCountries,
+  getCountryCallingCode,
+} from "libphonenumber-js";
 
 // True when the value holds only a country calling code and no national digits.
 export const isCallingCodeOnly = (phoneValue: string): boolean => {
@@ -16,6 +21,25 @@ export const isCallingCodeOnly = (phoneValue: string): boolean => {
   }
   // Fallback: "+" followed by at most 3 digits is just a calling code
   return /^\+\d{0,3}$/.test(phoneValue.replace(/\s/g, ""));
+};
+
+// Derive the country from a phone value so the correct flag is restored on
+// re-mount (e.g. returning to the step). Handles full numbers and bare calling
+// codes like "+688". Returns undefined when it can't be determined.
+export const getCountryFromValue = (phoneValue: string): string | undefined => {
+  if (!phoneValue) return undefined;
+  try {
+    const parsed = parsePhoneNumber(phoneValue);
+    if (parsed?.country) return parsed.country;
+  } catch {
+    // Too short to parse as a full number — fall through to calling-code lookup.
+  }
+  const digits = phoneValue.replace(/[^\d]/g, "");
+  if (!digits) return undefined;
+  for (const country of getCountries()) {
+    if (getCountryCallingCode(country) === digits) return country;
+  }
+  return undefined;
 };
 
 interface PhoneInputWithIPProps {
@@ -39,11 +63,13 @@ export default function PhoneInputWithIP({
   onBlur,
   placeholder = "Mobile number (optional)",
 }: PhoneInputWithIPProps) {
-  // Default country is fixed to GB. When a value is pre-filled the underlying
-  // PhoneInput component honors the value's country prefix automatically;
-  // defaultCountry / country only kick in when the input is empty.
+  // Default country is GB. When a value is pre-filled, the country (and its flag)
+  // is derived from the value via defaultCountry, so returning to this field after
+  // navigating away still shows the previously selected flag.
   const defaultCountry = "GB";
-  const [selectedCountry, setSelectedCountry] = useState<string>("GB");
+  const [selectedCountry, setSelectedCountry] = useState<string>(
+    () => getCountryFromValue(value) || "GB",
+  );
   const [validationError, setValidationError] = useState<string>("");
 
   // Validate phone number using libphonenumber-js
@@ -91,8 +117,12 @@ export default function PhoneInputWithIP({
 
   // Handle country change
   const handleCountryChange = (country: string | undefined) => {
-    const newCountry = country || "GB";
-    setSelectedCountry(newCountry);
+    // The library emits `undefined` for the country when the number is erased
+    // down to (or past) the country calling code in international mode. There is
+    // no "International" option in this input, so keep the previously selected
+    // country/flag instead of letting it fall back to the default.
+    if (!country) return;
+    setSelectedCountry(country);
 
     // Re-validate current phone number with new country
     if (value) {
@@ -111,8 +141,10 @@ export default function PhoneInputWithIP({
     <>
       <PhoneInput
         international
-        defaultCountry={defaultCountry as any}
-        country={selectedCountry as any}
+        defaultCountry={
+          (getCountryFromValue(value) || selectedCountry || defaultCountry) as any
+        }
+        addInternationalOption={false}
         onCountryChange={handleCountryChange}
         countryCallingCodeEditable={false}
         value={value}

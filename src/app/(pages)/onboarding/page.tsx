@@ -34,7 +34,7 @@ import {
   courseOptionsDiffer,
 } from "@/helpers/careerStatus";
 import Autocomplete from "../../../components/commonUI/Autocomplete";
-import PhoneInputWithIP from "../../../components/commonUI/PhoneInputWithIP";
+import PhoneInputWithIP, { isCallingCodeOnly } from "../../../components/commonUI/PhoneInputWithIP";
 import MultiSelectDropdown from "@/components/commonUI/Multiselect";
 import { Option } from "@/components/commonUI/Multiselect";
 
@@ -404,7 +404,11 @@ export default function StepperForm() {
       if (!formData.gender)
         return { valid: false, message: "Gender is required" };
 
-      if (formData.phone.trim() && !isPhoneValid) {
+      if (
+        formData.phone.trim() &&
+        !isCallingCodeOnly(formData.phone) &&
+        !isPhoneValid
+      ) {
         return { valid: false, message: "Please enter a valid phone number" };
       }
 
@@ -806,7 +810,7 @@ export default function StepperForm() {
     if (currentStep === 0) {
       const phone = formData.phone?.trim() || "";
 
-      if (phone && isPhoneValid) {
+      if (phone && !isCallingCodeOnly(phone) && isPhoneValid) {
         try {
           setIsCheckingPhone(true);
           const response = await checkPhoneAvailability(phone);
@@ -924,7 +928,7 @@ export default function StepperForm() {
       form.append("last_name", formData.lastName);
       form.append("email", formData.email);
 
-      if (formData.phone) {
+      if (formData.phone.trim() && !isCallingCodeOnly(formData.phone)) {
         form.append("phone_number", formData.phone);
       }
 
@@ -1037,7 +1041,9 @@ export default function StepperForm() {
         // isPhoneValid &&
         formData.location.trim() &&
         formData.gender &&
-        (formData.phone.trim() ? isPhoneValid : true)
+        (formData.phone.trim() && !isCallingCodeOnly(formData.phone)
+          ? isPhoneValid
+          : true)
       );
     }
 
@@ -1533,6 +1539,7 @@ export default function StepperForm() {
                           mode="single"
                           selected={selectedDate}
                           captionLayout="dropdown"
+                          today={selectedDate ? undefined : maxDobDate}
                           defaultMonth={maxDobDate}
                           startMonth={DOB_MIN_DATE}
                           endMonth={maxDobDate}

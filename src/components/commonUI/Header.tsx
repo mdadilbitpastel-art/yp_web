@@ -160,6 +160,12 @@ export default function Header() {
   const user_id = userProfile?.data?.id;
   const user = userProfile?.data;
 
+  // Mirror ProfileDropDown: the Profile entry is only offered once onboarding is
+  // done (profile_completion_status is "1"/1/true when complete, "0" otherwise).
+  const profileStatus = userProfile?.data?.profile_completion_status;
+  const isProfileComplete =
+    profileStatus === "1" || profileStatus === 1 || profileStatus === true || profileStatus === "true";
+
   // Auth signal — mirrors useAuthGate.tsx exactly (do NOT invent a new
   // mechanism). ORs the three signals so neither login path is missed.
   const isAuthenticated =
@@ -666,7 +672,8 @@ export default function Header() {
             signal resolves we render neither to avoid flicker. */}
         {isAuthenticated && (
           <>
-        {/* Profile */}
+        {/* Profile — only once onboarding is complete (matches ProfileDropDown). */}
+        {isProfileComplete && (
         <ListItem disablePadding sx={{ mb: 0.5 }}>
           <ListItemButton
             onClick={handleDrawerProfileClick}
@@ -709,6 +716,7 @@ export default function Header() {
             />
           </ListItemButton>
         </ListItem>
+        )}
 
         {/* Settings (collapsible) */}
         <ListItem disablePadding sx={{ mb: 0.5 }}>
