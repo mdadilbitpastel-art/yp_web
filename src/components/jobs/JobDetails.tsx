@@ -10,7 +10,7 @@ import { LogoWithFallback } from '../commonUI/InitialAvatar'
 import JobCard from '../commonUI/JobCard'
 import JobLocations from '../commonUI/JobLocations'
 import DetailNotFound from '../commonUI/DetailNotFound'
-import { useState, useEffect, useRef, useCallback, useMemo, Key } from 'react'
+import { useState, useEffect, useRef, useMemo, Key } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'react-toastify'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -73,7 +73,15 @@ export default function JobDetails ({ jobId }: Props) {
     const rect = jobRoleTriggerRef.current?.getBoundingClientRect()
     if (rect) {
       // Anchor above the icon; tooltip itself is translated up via transform.
-      setJobRoleTooltipPos({ top: rect.top, left: rect.left })
+      // Clamp horizontally so the box never overflows the viewport on small
+      // screens (phones/tablets). tipMaxWidth mirrors the render maxWidth.
+      const margin = 12
+      const tipMaxWidth = Math.min(360, window.innerWidth - margin * 2)
+      const maxLeft = window.innerWidth - margin - tipMaxWidth
+      let left = rect.left
+      if (left > maxLeft) left = maxLeft
+      if (left < margin) left = margin
+      setJobRoleTooltipPos({ top: rect.top, left })
     }
     setJobRoleModalOpen(true)
   }
@@ -84,7 +92,8 @@ export default function JobDetails ({ jobId }: Props) {
   } | null>(null)
 
   const companyJobsContainerRef = useRef<HTMLDivElement>(null)
-  const JOBS_PER_PAGE = 4
+  const similarJobsSentinelRef = useRef<HTMLDivElement>(null)
+  const JOBS_PER_PAGE = 10
 
   const {
     data: job,
@@ -156,26 +165,28 @@ export default function JobDetails ({ jobId }: Props) {
 
   // console.log('Unique similar jobs from job details page: ', uniqueCompanyJobs)
 
-  // Infinite scroll handler
-  const handleScroll = useCallback(() => {
-    if (!companyJobsContainerRef.current || !hasMoreJobs || companyJobsLoading)
-      return
-
-    const { scrollTop, scrollHeight, clientHeight } =
-      companyJobsContainerRef.current
-
-    if (scrollHeight - (scrollTop + clientHeight) < 200) {
-      setCompanyJobsPage(prev => prev + 1)
-    }
-  }, [hasMoreJobs, companyJobsLoading])
-
+  // Infinite scroll: load the next page when the bottom sentinel becomes
+  // visible inside the scroll container. (Reliable trigger — the old
+  // container "scroll" listener never fired when a short list didn't
+  // overflow, so only the first page ever loaded.) Same pattern as the
+  // Company → Opportunities list.
   useEffect(() => {
-    const container = companyJobsContainerRef.current
-    if (!container) return
+    const sentinel = similarJobsSentinelRef.current
+    const root = companyJobsContainerRef.current
+    if (!sentinel || !root) return
 
-    container.addEventListener('scroll', handleScroll)
-    return () => container.removeEventListener('scroll', handleScroll)
-  }, [handleScroll])
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries[0].isIntersecting && hasMoreJobs && !companyJobsLoading) {
+          setCompanyJobsPage(prev => prev + 1)
+        }
+      },
+      { root, threshold: 0.1 }
+    )
+
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [hasMoreJobs, companyJobsLoading, uniqueCompanyJobs.length])
 
   /* ---------------- SAVE JOB MUTATION WITH OPTIMISTIC UPDATE ---------------- */
   const saveJobMutation = useMutation({
@@ -852,7 +863,7 @@ export default function JobDetails ({ jobId }: Props) {
                     marginTop: 4
                   }}
                 >
-                  {job?.data?.created_at && (
+                  {(job?.data?.updated_at || job?.data?.created_at) && (
                     <span className={jobstyles.jobListing_chip}>
                       <svg
                         viewBox='0 0 24 24'
@@ -866,7 +877,7 @@ export default function JobDetails ({ jobId }: Props) {
                         <circle cx='12' cy='12' r='9' />
                         <path d='M12 7v5l3 2' />
                       </svg>
-                      {getTimeAgo(job.data.created_at)}
+                      {getTimeAgo(job.data.updated_at || job.data.created_at)}
                     </span>
                   )}
                   {job?.data?.employment_type && (
@@ -1006,7 +1017,7 @@ export default function JobDetails ({ jobId }: Props) {
                                 left: jobRoleTooltipPos.left,
                                 transform: 'translateY(-100%)',
                                 width: 'max-content',
-                                maxWidth: 360,
+                                maxWidth: 'min(360px, calc(100vw - 24px))',
                                 padding: '12px 14px',
                                 background: isLight ? '#FFFFFF' : '#0B172A',
                                 border: isLight
@@ -1313,6 +1324,15 @@ export default function JobDetails ({ jobId }: Props) {
                           <div className='animate-spin rounded-full h-6 w-6 border-b-2 border-blue-500'></div>
                         </div>
                       )}
+
+                      {/* Infinite-scroll sentinel: when it scrolls into view the
+                          next page is fetched, until the backend sends a short
+                          page (whole list loaded). */}
+                      <div
+                        ref={similarJobsSentinelRef}
+                        aria-hidden='true'
+                        style={{ height: 1 }}
+                      />
                     </>
                   )}
                 </div>

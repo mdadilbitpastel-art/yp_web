@@ -7,6 +7,7 @@ import { useTheme } from '@/context/ThemeContext'
 import { ensureValidToken } from '@/lib/tokenManager'
 import { getBookingDetail } from '@/services/events.services'
 import { isUnauthenticatedError } from '@/lib/authError'
+import { toast } from 'react-toastify'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined'
 import AccessTimeIcon from '@mui/icons-material/AccessTime'
@@ -648,32 +649,36 @@ export default function BookingDetailLayout({ bookingId }: Props) {
                   // status === "5" means the event was deleted by admin
                   const isDeleted = String(booking.event.status) === '5'
                   const isDraft = booking.event.event_status === 'draft'
-                  const isViewDisabled = isDraft || isDeleted
+                  // "No longer available on the listing" = the event date has
+                  // passed. Same past-event boundary the Events listing uses
+                  // (EventListing.tsx): compare end (or start) datetime against
+                  // the start of today, so an event happening today still
+                  // counts as available and opens normally.
+                  const eventDateStr =
+                    booking.event.end_datetime || booking.event.start_datetime
+                  const startOfToday = new Date()
+                  startOfToday.setHours(0, 0, 0, 0)
+                  const eventDate = eventDateStr ? new Date(eventDateStr) : null
+                  const isPastEvent =
+                    !!eventDate &&
+                    !isNaN(eventDate.getTime()) &&
+                    eventDate.getTime() < startOfToday.getTime()
+                  const isViewDisabled = isDraft || isDeleted || isPastEvent
                   return (
                     <div style={{ flex: 1, position: 'relative' }} className={styles.ed_view_event_wrapper}>
                       <button
                         onClick={() => {
-                          if (!isViewDisabled) {
-                            router.push(`/events/${booking.event.id}`)
+                          if (isViewDisabled) {
+                            toast.error('Event is no longer available')
+                            return
                           }
+                          router.push(`/events/${booking.event.id}`)
                         }}
                         className={styles.ed_book_now_btn}
-                        disabled={isViewDisabled}
-                        style={{
-                          width: '100%',
-                          ...(isViewDisabled && {
-                            opacity: 0.5,
-                            cursor: 'not-allowed',
-                          }),
-                        }}
+                        style={{ width: '100%' }}
                       >
                         View Event
                       </button>
-                      {isViewDisabled && (
-                        <span className={styles.ed_view_event_tooltip}>
-                          {isDeleted ? 'This event has been removed' : 'This event is no longer available'}
-                        </span>
-                      )}
                     </div>
                   )
                 })()}
