@@ -245,6 +245,18 @@ export default function UpdateEmailModal ({
       contentClassName="backdrop-blur-xl border shadow-2xl !rounded-xl bg-white border-gray-200 text-gray-900 [&_*]:text-gray-900 dark:bg-gradient-to-br dark:from-blue-600/20 dark:via-blue-500/15 dark:to-blue-700/20 dark:border-white/20 dark:text-white dark:[&_*]:text-white"
       footer={
         <div className="flex items-center justify-end gap-3">
+          {/* Same Cancel button as ChangePasswordModal. handleOpenChange(false)
+              resets the form and closes; disabled while a request is in flight
+              (handleOpenChange ignores closing then anyway). */}
+          <Button
+            type="button"
+            variant="custom_outline_gradient"
+            onClick={() => handleOpenChange(false)}
+            className="bg-black cursor-pointer"
+            disabled={isSubmitting || isResending}
+          >
+            Cancel
+          </Button>
           <Button
             type="submit"
             variant="custom_background_gradient"
