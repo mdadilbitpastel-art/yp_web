@@ -2412,7 +2412,7 @@ const JobListing = () => {
                                   <circle cx='12' cy='12' r='9' />
                                   <path d='M12 7v5l3 2' />
                                 </svg>
-                                {getTimeAgoJobListing(job.created_at)}
+                                {getTimeAgoJobListing(job.updated_at || job.created_at)}
                               </span>
                               {job.employment_type ? (
                                 <span className={styles.jobListing_chip}>
