@@ -114,6 +114,9 @@ interface Message {
   questionIndex?: number
   /** True while the CV pre-filled answer is being typed out char-by-char. */
   streaming?: boolean
+  /** Answer taken from the CV (Auto-fill flow only) — shows "FROM YOUR CV".
+   *  Cleared when the user edits it to different text. */
+  fromCv?: boolean
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -1401,6 +1404,7 @@ export default function SummaryGeneratorModal ({
                 text: '',
                 questionIndex: index,
                 streaming: true,
+                fromCv: true,
               },
             ])
             setAnswers(prev => ({ ...prev, [q.id]: prefillVal }))
@@ -1541,7 +1545,7 @@ export default function SummaryGeneratorModal ({
     setMessages(prev =>
       prev.map(m =>
         m.role === 'user' && m.questionIndex === currentQuestionIndex
-          ? { ...m, text: trimmed }
+          ? { ...m, text: trimmed, fromCv: !!m.fromCv && m.text === trimmed }
           : m
       )
     )
@@ -1846,7 +1850,11 @@ export default function SummaryGeneratorModal ({
 
     // Update the message text in place
     setMessages(prev =>
-      prev.map(m => m.id === editingMessageId ? { ...m, text: trimmed } : m)
+      prev.map(m =>
+        m.id === editingMessageId
+          ? { ...m, text: trimmed, fromCv: !!m.fromCv && m.text === trimmed }
+          : m
+      )
     )
 
     // Update the answer
@@ -2007,6 +2015,12 @@ export default function SummaryGeneratorModal ({
                     ) : (
                       <>
                         <div className={`sgm-msg-bubble${msg.type === 'validation' ? ' sgm-msg-validation' : ''}`}>
+                          {msg.role === 'user' && msg.fromCv && (
+                            <div className='sgm-msg-cv-label'>
+                              <FileText size={12.73} strokeWidth={3} aria-hidden='true' />
+                              <span>FROM YOUR CV</span>
+                            </div>
+                          )}
                           {msg.text}
                           {msg.streaming && (
                             <span

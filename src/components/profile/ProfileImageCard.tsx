@@ -178,13 +178,19 @@ export default function ProfileImageCard({
     <div className={styles.profileImageCard}>
       <div className={styles.imageseditedsection}>
         {/* Image card — click avatar to preview, only when an image exists */}
-        <div className={`${styles.imageCard} group relative`}>
+        {/* @container: lets the initials below size against this box. */}
+        <div className={`${styles.imageCard} group relative @container`}>
           <Avatar
             imageUrl={imageSrc || null}
             firstName={firstName}
             lastName={lastName}
             size={130}
-            className="w-full h-full"
+            // Avatar sizes the initials at a fixed 40% of `size` (130 → 52px),
+            // but the circle gets smaller when the screen narrows (80px at
+            // ≤767px, and it can flex-shrink), so "AA" touched the edge.
+            // 40cqw = 40% of the circle's real width at every screen size.
+            // Scoped here so the shared Avatar (18 users) is untouched.
+            className="w-full h-full !text-[40cqw]"
             onClick={() => setIsImagePreviewOpen(true)}
           />
 
