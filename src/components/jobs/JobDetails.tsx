@@ -1165,6 +1165,26 @@ export default function JobDetails ({ jobId }: Props) {
                         </p>
                       </div>
                     )}
+
+                    {/* Fallback: show a muted, centered message only when the
+                        job has neither a description nor requirements, so the
+                        "About the Job" panel is never left blank. */}
+                    {!job?.data?.description && !job?.data?.requirements && (
+                      <div
+                        style={{
+                          height: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          textAlign: 'center',
+                          color: isLight ? '#888888' : '#a0aec0',
+                          fontFamily: 'var(--font-dm-sans)',
+                          fontSize: 14
+                        }}
+                      >
+                        No job description added yet.
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

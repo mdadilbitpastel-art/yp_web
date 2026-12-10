@@ -76,7 +76,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { signOut } from "next-auth/react";
 import { clearAllListingState } from "@/app/hooks/useListingState";
 import { clearAiSummaryDrafts } from "@/lib/aiSummaryDraft";
-import { Sun, Moon, Monitor, User as UserIcon, Settings as SettingsIcon, LogOut as LogOutIcon, ChevronDown, Trash2, AlertCircle, UserRoundX, KeyRound } from "lucide-react";
+import { Sun, Moon, Monitor, User as UserIcon, Settings as SettingsIcon, LogOut as LogOutIcon, ChevronDown, Trash2, AlertCircle, UserRoundX, KeyRound, Mail } from "lucide-react";
 import { toast } from "react-toastify";
 import { createPortal } from "react-dom";
 import ConfirmModal from "./ConfirmModal";
@@ -851,6 +851,45 @@ export default function Header() {
               </Box>
             )}
 
+            {/* Contact Us — same option as the profile dropdown. Shown here in
+                the Settings group for logged-in users (was missing), in the same
+                position: after Appearance, before Change Password. */}
+            <ListItem disablePadding sx={{ mt: 0.5 }}>
+              <ListItemButton
+                onClick={() => {
+                  setMobileOpen(false);
+                  setSettingsExpanded(false);
+                  setAppearanceExpanded(false);
+                  router.push("/contact-us");
+                }}
+                sx={{
+                  borderRadius: "8px",
+                  py: 1,
+                  px: 2,
+                  transition: "all 0.3s ease",
+                  "&:hover": {
+                    background: isLight
+                      ? "rgba(0, 0, 0, 0.04)"
+                      : "rgba(255, 255, 255, 0.06)",
+                  },
+                }}
+              >
+                <ListItemIcon sx={{ minWidth: 32 }}>
+                  <Mail size={16} color={isLight ? "#040F1F" : "#a0aec0"} />
+                </ListItemIcon>
+                <ListItemText
+                  primary="Contact Us"
+                  sx={{
+                    "& .MuiListItemText-primary": {
+                      fontWeight: 500,
+                      fontSize: "14px",
+                      color: isLight ? "#040F1F" : "#a0aec0",
+                    },
+                  }}
+                />
+              </ListItemButton>
+            </ListItem>
+
             {/* Change Password */}
             <ListItem disablePadding sx={{ mt: 0.5 }}>
               <ListItemButton
@@ -983,6 +1022,41 @@ export default function Header() {
                 </ListItemIcon>
                 <ListItemText
                   primary={isLight ? "Dark mode" : "Light mode"}
+                  sx={{
+                    "& .MuiListItemText-primary": {
+                      fontWeight: 400,
+                      fontSize: "16px",
+                      color: isLight ? "#040F1F" : "#a0aec0",
+                    },
+                  }}
+                />
+              </ListItemButton>
+            </ListItem>
+            {/* Contact Us — same option as the profile dropdown. Shown here in
+                the mobile drawer for anonymous visitors (was missing), kept in
+                the same position: under the appearance/theme option, above Login. */}
+            <ListItem disablePadding sx={{ mb: 1 }}>
+              <ListItemButton
+                onClick={() => {
+                  setMobileOpen(false);
+                  router.push("/contact-us");
+                }}
+                sx={{
+                  borderRadius: "8px",
+                  py: 1.5,
+                  px: 2,
+                  "&:hover": {
+                    background: isLight
+                      ? "rgba(0, 0, 0, 0.05)"
+                      : "rgba(255, 255, 255, 0.05)",
+                  },
+                }}
+              >
+                <ListItemIcon sx={{ minWidth: 40 }}>
+                  <Mail size={20} color={isLight ? "#040F1F" : "#a0aec0"} />
+                </ListItemIcon>
+                <ListItemText
+                  primary="Contact Us"
                   sx={{
                     "& .MuiListItemText-primary": {
                       fontWeight: 400,
