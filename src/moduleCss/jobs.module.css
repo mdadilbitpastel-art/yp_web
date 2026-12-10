@@ -1157,3 +1157,237 @@ background: #ffffff;
   background: #040F1F;
   border-radius: 12px;
 } */
+
+/* Job cards on phones only (<=640px): mobile-app style list (user reference
+   image_1) - round logo | title / company / locations, gold "Featured" pill
+   + "2mo ago" top-right, description, then "View Job" (gradient pill) +
+   "Save Job" (outline pill); dividers instead of boxes. CSS only, same card
+   markup and data. Scoped by the plain `job-card-app` marker class, passed
+   only by the /jobs main list (JobListing.tsx) and Job Details → Similar Jobs
+   (JobDetails.tsx); the Recommended sidebar and company Opportunities tab
+   don't carry it and are untouched.
+   !important is used only where global / theme rules (card-hover, light-mode
+   card border + background, featured padding) have higher specificity. */
+@media screen and (max-width: 640px) {
+  :global(.job-card-app).jobListing_job_item {
+    padding: 18px 0 !important;
+    border: 0 !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+    border-radius: 0;
+    background: transparent !important;
+    transform: none !important;
+  }
+  :global(.job-card-app).jobListing_job_item:last-child {
+    border-bottom: 0 !important;
+  }
+  /* The /jobs list spaces cards with a 15px bottom margin; dividers do it here. */
+  :global(.job-card-app).jobListing_job_item {
+    margin-bottom: 0;
+  }
+  :global(:root:not(.dark)) :global(.job-card-app).jobListing_job_item {
+    border-bottom-color: rgba(4, 15, 31, 0.12) !important;
+  }
+  /* No hover box / gradient ring on touch screens. */
+  :global(.job-card-app).jobListing_job_item::before {
+    display: none !important;
+  }
+
+  /* Featured: gold pill in the top-right corner (was a corner strip). */
+  :global(.job-card-app) .jobListing_featured_strip {
+    top: 18px;
+    left: auto;
+    right: 0;
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  /* One grid for the whole card: header / chips / footer wrappers dissolve
+     (display: contents) so their children can be placed directly.
+       col 1: logo | col 2-3: text, description, then the two buttons. */
+  :global(.job-card-app) .jobListing_card_main {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 0;
+    align-items: start;
+  }
+  :global(.job-card-app) .jobListing_job_item_header,
+  :global(.job-card-app) .jobListing_job_item_chips,
+  :global(.job-card-app) .jobListing_job_item_footer {
+    display: contents;
+  }
+
+  /* Round logo with a blue ring. */
+  :global(.job-card-app) .jobListing_card_logo {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 2px solid #3b6fd6;
+    border-radius: 50%;
+    overflow: hidden;
+    box-shadow: none;
+  }
+  :global(.job-card-app) .jobListing_card_logo > * {
+    width: 100% !important;
+    height: 100% !important;
+    border-radius: 50% !important;
+  }
+
+  :global(.job-card-app) .jobListing_job_item_headtext {
+    grid-column: 2 / 4;
+    grid-row: 1;
+    gap: 6px;
+  }
+  /* Right-hand room for the Featured pill / time. */
+  :global(.job-card-app) .jobListing_job_item_title {
+    padding-right: 78px;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.35;
+    /* Wrap between words (the base rule breaks anywhere, which split
+       "Apprenticeship" mid-word in the narrower column). */
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+  :global(.job-card-app).jobListing_job_item_featured
+    .jobListing_job_item_title {
+    padding-right: 96px;
+  }
+  /* Company: plain grey line (still clickable), name truncates. */
+  :global(.job-card-app) .jobListing_job_item_company {
+    max-width: 100%;
+    color: #a0aec0;
+    font-weight: 400;
+    font-size: 14px;
+  }
+  :global(.job-card-app) .jobListing_job_item_company_icon {
+    display: none;
+  }
+
+  /* "2mo ago": plain grey text top-right (under the Featured pill). */
+  :global(.job-card-app) .jobListing_chip:first-child {
+    grid-column: 2 / 4;
+    grid-row: 1;
+    justify-self: end;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #8b97a8;
+    font-family: var(--font-dm-sans);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  :global(.job-card-app).jobListing_job_item_featured
+    .jobListing_chip:first-child {
+    margin-top: 32px;
+  }
+  :global(.job-card-app) .jobListing_chip:first-child svg {
+    display: none;
+  }
+  /* Not shown in the reference design: employment type + sector. */
+  :global(.job-card-app) .jobListing_chip:not(:first-child),
+  :global(.job-card-app) .jobListing_sector_chip {
+    display: none;
+  }
+
+  :global(.job-card-app) .jobListing_job_item_desc {
+    grid-column: 2 / 4;
+    grid-row: 2;
+    margin-top: 14px;
+    font-size: 14px;
+  }
+
+  /* Buttons: equal halves under the text column. */
+  :global(.job-card-app) .jobListing_view_details,
+  :global(.job-card-app) .jobListing_bookmark_btn {
+    grid-row: 3;
+    margin-top: 18px;
+    width: 100%;
+    height: 44px;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-family: var(--font-dm-sans);
+    font-size: 15px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  :global(.job-card-app) .jobListing_view_details,
+  :global(.job-card-app) .jobListing_view_details:hover {
+    grid-column: 2;
+    color: #ffffff;
+    background: linear-gradient(90deg, #5433ff 0%, #20bdff 100%);
+  }
+  :global(.job-card-app) .jobListing_view_details svg {
+    display: none;
+  }
+  /* Phones show "View Job" (reference design). The real "View details" text
+     node is hidden with font-size 0, so desktop keeps its label and the
+     button's text is unchanged in the markup. */
+  :global(.job-card-app) .jobListing_view_details {
+    font-size: 0;
+  }
+  :global(.job-card-app) .jobListing_view_details::after {
+    content: "View Job";
+    font-size: 15px;
+  }
+  /* Light theme: the base light rules (:root:not(.dark) ...) are more
+     specific and turned the button text blue on the blue gradient, and put
+     a chip box back around "2mo ago" - restate the phone design for light. */
+  :global(:root:not(.dark)) :global(.job-card-app) .jobListing_view_details,
+  :global(:root:not(.dark))
+    :global(.job-card-app)
+    .jobListing_view_details:hover {
+    color: #ffffff;
+  }
+  :global(:root:not(.dark)) :global(.job-card-app) .jobListing_chip:first-child {
+    background: transparent;
+    border: 0;
+    color: #667085;
+  }
+  :global(:root:not(.dark)) :global(.job-card-app) .jobListing_job_item_company {
+    color: #667085;
+  }
+  :global(.job-card-app) .jobListing_bookmark_btn,
+  :global(.job-card-app) .jobListing_bookmark_btn:hover {
+    grid-column: 3;
+    color: #20bdff;
+    background: transparent;
+    border: 1.5px solid #20bdff;
+    transform: none;
+  }
+  /* Light theme: dark-blue outline + text (user request; app's light-theme blue). */
+  :global(:root:not(.dark)) :global(.job-card-app) .jobListing_bookmark_btn,
+  :global(:root:not(.dark))
+    :global(.job-card-app)
+    .jobListing_bookmark_btn:hover {
+    background: transparent;
+    border-color: #2453c4;
+    color: #2453c4;
+  }
+  /* Text-only "Save Job" button: hide the bookmark icon, but keep the
+     loading spinner while a save is in flight (button is disabled then). */
+  :global(.job-card-app) .jobListing_bookmark_btn:not(:disabled) svg {
+    display: none;
+  }
+  :global(.job-card-app) .jobListing_bookmark_btn svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* Text label from the existing aria-label state (button has an icon only). */
+  :global(.job-card-app) .jobListing_bookmark_btn[aria-label="Save job"]::after {
+    content: "Save Job";
+  }
+  :global(.job-card-app)
+    .jobListing_bookmark_btn[aria-label="Remove from saved"]::after {
+    content: "Saved";
+  }
+}

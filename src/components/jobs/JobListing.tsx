@@ -2277,7 +2277,9 @@ const JobListing = () => {
                           key={job.id}
                           className={`${styles.jobListing_job_item} ${styles.jobListing_job_item_animated} ${
                             isFeaturedJob(job) ? styles.jobListing_job_item_featured : ''
-                          } card-hover`}
+                            // `job-card-app`: plain marker for the phone-only
+                            // card layout in jobs.module.css.
+                          } card-hover job-card-app`}
                           onClick={() => navigateToJob(job.id)}
                           style={{
                             cursor: 'pointer',

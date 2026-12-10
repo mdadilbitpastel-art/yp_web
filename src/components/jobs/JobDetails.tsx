@@ -78,6 +78,26 @@ export default function JobDetails ({ jobId }: Props) {
     setJobRoleModalOpen(true)
   }
   const closeJobRoleTooltip = () => setJobRoleModalOpen(false)
+  // The tooltip is portalled with `position: fixed` at the icon's position
+  // captured on open, so scrolling (page or the overview's own scroll box)
+  // left it floating under the cursor — mouseleave doesn't fire until the
+  // mouse moves. Close it the instant the user starts scrolling: `wheel` /
+  // `touchmove` fire on the input itself (the browser can delay the first
+  // `scroll` event by ~1s, e.g. while a wheel is latched to an inner scroll
+  // box), `scroll` covers keyboard / scrollbar scrolling, `resize` the rest.
+  // `capture` catches inner containers too (scroll events don't bubble).
+  useEffect(() => {
+    if (!jobRoleModalOpen) return
+    const close = () => setJobRoleModalOpen(false)
+    const opts = { capture: true, passive: true }
+    const events = ['wheel', 'touchmove', 'scroll'] as const
+    events.forEach(e => window.addEventListener(e, close, opts))
+    window.addEventListener('resize', close)
+    return () => {
+      events.forEach(e => window.removeEventListener(e, close, opts))
+      window.removeEventListener('resize', close)
+    }
+  }, [jobRoleModalOpen])
   const [applyConfirmModal, setApplyConfirmModal] = useState<{
     jobId: string
     title: string
@@ -1283,7 +1303,9 @@ export default function JobDetails ({ jobId }: Props) {
                         {uniqueCompanyJobs.map(companyJob => (
                           <JobCard
                             key={companyJob.id}
-                            className={styles.jobDetails_similar_card}
+                            // `job-card-app`: plain marker for the phone-only
+                            // card layout in jobs.module.css.
+                            className={`${styles.jobDetails_similar_card} job-card-app`}
                             job={companyJob}
                             isLight={isLight}
                             isSaved={isSavedFlag(companyJob.saved_jobs)}
