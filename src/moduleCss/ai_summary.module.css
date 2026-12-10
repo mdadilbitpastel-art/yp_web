@@ -199,6 +199,24 @@
   border-bottom-right-radius: 6px; color: #fff;
 }
 :global(.sgm-msg-content) { display: flex; flex-direction: column; gap: 0; max-width: 78%; position: relative; }
+/* "FROM YOUR CV" label on CV-filled answers (Auto-fill flow only). User
+   bubbles keep white text in both themes, so one style covers light + dark. */
+:global(.sgm-msg-cv-label) {
+  /* center: icon and capital letters share the same vertical middle
+     (measured: within 0.2px at 14px icon / 11px text). */
+  display: flex; align-items: center; gap: 5px; margin-bottom: 4px;
+  font-size: 11px; font-weight: 800; letter-spacing: 0.04em; line-height: 1.4;
+  text-transform: uppercase; color: rgba(255,255,255,0.85);
+}
+:global(.sgm-msg-cv-label) svg {
+  flex-shrink: 0;
+  /* Inverted icon (as in the reference): solid white document, lines in the
+     bubble's blue. CSS fill/color override lucide's fill="none"/currentColor. */
+  fill: #fff; color: #2563eb;
+}
+/* Solid "fill mode": the document outline is drawn white too, so the icon
+   reads as a solid white document; only the fold + text lines stay blue. */
+:global(.sgm-msg-cv-label) svg path:first-child { stroke: #fff; }
 
 /* ── Answer three-dot (Edit / Delete) menu ── */
 :global(.sgm-answer-menu-wrap) {

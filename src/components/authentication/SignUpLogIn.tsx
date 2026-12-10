@@ -10,6 +10,7 @@ import SignInLinkedin from './sign-in-linkedin'
 import LoginPage from './Login'
 import SignUp from './SignUp'
 import Link from 'next/link'
+import { useTheme } from '@/context/ThemeContext'
 import {
   ACCOUNT_INACTIVE_REASON,
   ACCOUNT_INACTIVE_TOAST,
@@ -37,6 +38,8 @@ const SignUpLogIn = () => {
       ? 'login'
       : 'signup'
   const [activeTab, setActiveTab] = useState<'login' | 'signup'>(initialTab)
+  const { resolvedTheme } = useTheme()
+  const isLight = resolvedTheme === 'light'
 
   // `reason=account-inactive` is set when the app tore down a session whose
   // backend account was deleted/deactivated (src/lib/sessionExpiry.ts);
@@ -232,14 +235,22 @@ const SignUpLogIn = () => {
             {
             activeTab === 'signup' && 
             (
-                    <p className="text-center text-xs text-white/70 mt-3 leading-relaxed">
+                    // Light mode: white text was near-invisible on the light card, so use
+                    // a dark grey there; dark mode keeps the original white/70. The two
+                    // legal links are the app's blue (#356FEE) in both themes. Inline
+                    // styles avoid depending on newly generated Tailwind classes.
+                    <p
+                      className={`text-center text-xs mt-3 leading-relaxed ${isLight ? '' : 'text-white/70'}`}
+                      style={isLight ? { color: '#4A5568' } : undefined}
+                    >
           By clicking Sign up, Continue with Google, Continue with Apple or Continue with LinkedIn,
           you agree to our{" "}
           <Link
             href="/terms-of-use"
             target="_blank"
             rel="noopener noreferrer"
-            className="underline text-white hover:text-white/90 transition-colors"
+            className="underline hover:opacity-80 transition-opacity"
+            style={{ color: '#356FEE' }}
           >
             Terms of Use
           </Link>{" "}
@@ -248,7 +259,8 @@ const SignUpLogIn = () => {
             href="/privacy-policy"
             target="_blank"
             rel="noopener noreferrer"
-            className="underline text-white hover:text-white/90 transition-colors"
+            className="underline hover:opacity-80 transition-opacity"
+            style={{ color: '#356FEE' }}
           >
             Privacy Policy
           </Link>

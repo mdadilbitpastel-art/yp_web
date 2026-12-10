@@ -16,3 +16,4 @@ node_modules/
 # Large folders
 dist/
 build/
+PROJECT_PROGRESS.md

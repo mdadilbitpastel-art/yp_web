@@ -1,0 +1,194 @@
+# YP-Web — Project Architecture
+
+> Verified against the code on **2026-12-10** (branch `main`, HEAD `88f9a94`; Next.js 16.3.1; 330 TS/TSX files, ~70.5k lines excluding the stray copy in `src/components/jobs/`).
+> Tags: **[Not verified]** = could not be confirmed from this repo. Rules and workflow live in `CLAUDE.md`; status and bugs live in `PROJECT_PROGRESS.md`.
+
+---
+
+## 1. Overview & Purpose
+
+- Web client of **"Young Professionals" ("Young Pro")** — a career platform for students / early-career users: jobs, events (free + paid via Stripe), companies, social feed, career resources, profiles with an AI-written strengths summary, notifications, blocking / reporting.
+- Anonymous visitors can browse most pages ("pages public, interactions gated"). The same accounts are used by a mobile app (backend `/api/mobile/*`, deep-link files in `public/.well-known/`).
+- This repo = Next.js front end + thin server layer (BFF, backend-for-frontend). **No database, no business data.** All data and rules live in a separate backend API (`BACKEND_URL`).
+- Not in this repo: the backend, its database, the admin system that publishes jobs / events / resources.
+
+## 2. Technology Stack
+
+| Area | Package (range → installed) | Use |
+|---|---|---|
+| Framework | `next` ^16.0.10 → **16.3.1** (App Router, Turbopack dev); `react`/`react-dom` ^19.2.3 → 19.2.3 | Pages, Server Actions, route handlers, `src/proxy.ts` |
+| Language | TypeScript → 5.9.3, `strict`, alias `@/*` → `src/*` | |
+| Server state | `@tanstack/react-query` ^5.90.14 | All queries / mutations, caching |
+| Auth (social) | `next-auth` ^5.0.0-beta.30 → 5.0.0-beta.32 | Google, LinkedIn, Apple (`src/auth.ts`) |
+| UI | shadcn/ui on Radix (`src/components/ui/*`), `@mui/material` 7.3.7, `lucide-react` 0.555.0, `react-icons` | |
+| Styling | Tailwind 4.1.17 (`@tailwindcss/postcss`), CSS Modules (`src/moduleCss/*`), `src/app/globals.css` (~3.3k lines), many inline styles | Dark (default) + light |
+| Toasts | `react-toastify` 11.0.5 (`ToastContainer` in `src/app/layout.tsx`, its CSS is injected by JS) | |
+| Payments | `@stripe/stripe-js`, `@stripe/react-stripe-js` (browser only) | Paid event booking |
+| Files | `pdf-parse` (server), `pdfjs-dist`, `jspdf`, `react-easy-crop` | CV text, PDF export, avatar crop |
+| Sanitizing | `dompurify` via `src/lib/sanitizeHtml.ts` | Backend HTML |
+| Forms | `react-hook-form` + `zod` (ContactUs), `libphonenumber-js`, `react-phone-number-input`, `react-day-picker` | |
+| Tests / lint | `vitest` 4.1.4, Testing Library, ESLint 9 + `eslint-config-next` 16.0.6 | |
+
+**Installed but unused in live code:** `axios`, `ai`, `@ai-sdk/groq`, `@ai-sdk/xai`, `@google/generative-ai`, `react-markdown`, `remark-gfm`, `react-window`, `react-virtualized-auto-sizer`, `@tanstack/react-query-devtools`; `media-chrome`, `@cyntler/react-doc-viewer` only in dead components; `openai` only in legacy routes. Dev: `@a5c-ai/babysitter-sdk` (tooling).
+
+## 3. High-Level Architecture
+
+```
+Browser (client components)
+  └─ React Query hook → src/services/<domain>.services.ts
+        └─ Server Action src/app/actions/<domain>.ts   (POST to the Next server)
+              └─ src/lib/api.ts  (gateway: Bearer from httpOnly cookie, timeout/retry, refresh on 401)
+                    └─ Backend  ${BACKEND_URL}/api/web/*  (public)   /api/mobile/* (gated)
+src/proxy.ts runs first on EVERY request (Next 16 name for middleware).
+src/app/api/**/route.ts = special cases (auth cookies, file proxy, payment confirm) — own fetch to backend.
+Stripe.js talks to Stripe directly from the browser. AI (OpenAI) is called by the BACKEND.
+```
+
+- **Pages are client-rendered.** Page files only `await params` and render one client component; no server-side data fetching, no per-page metadata.
+- **Auth modes on every gateway call:** `none` (never send token), `soft` (send if present; public reads), `strict` (required; returns `code: "UNAUTHENTICATED"` without calling the backend).
+- **Envelope (all actions):** `{ status: "OK"|"ERROR", code?, message?, data }`. Codes the UI depends on: `UNAUTHENTICATED` (open login gate), `ACCOUNT_INACTIVE` (account deleted/suspended on backend → session teardown, see §9).
+- Some services in `src/services/` are themselves `"use server"` modules (e.g. `auth.services.ts`).
+- The temporary VM→Cloud Run backend switch was **removed**; single `BACKEND_URL`. Re-add guide: `docs/SERVER_SWITCH_REIMPLEMENTATION.md` (older: `docs/SERVER_SWITCH_MIGRATION.md`).
+
+## 4. Folder & File Structure
+
+```
+.gitignore, .env.example (names only), .env.local, .env.production (populated — never read/print)
+AGENTS.md, CLAUDE.md, PROJECT_ARCHITECTURE.md, PROJECT_PROGRESS.md
+next.config.ts, tsconfig.json, eslint.config.mjs, postcss.config.mjs, components.json (shadcn)
+docs/                         SERVER_SWITCH_MIGRATION.md, SERVER_SWITCH_REIMPLEMENTATION.md
+public/                       images, profile icons, .well-known/ (apple-app-site-association, assetlinks.json)
+src/proxy.ts                  request gate (device id, token refresh, redirects, disabled paths)
+src/auth.ts                   NextAuth (social sign-in → backend login → cookies)
+src/app/layout.tsx            root HTML, fonts, pre-paint theme + auth-hint scripts, <Providers>, <ToastContainer>
+src/app/globals.css           global styles (Tailwind layers + large custom section)
+src/app/providers/            Providers.tsx, ReactQueryProvider.tsx (global query defaults, ACCOUNT_INACTIVE logout)
+src/app/(pages)/              main site (route group); layout.tsx renders Header
+  _disabled/                  messages, connections — built but hidden (also DISABLED_PATHS in proxy.ts)
+src/app/auth/                 page (login/sign-up toggle), verify (OTP), forgot-password, reset-password
+src/app/api/                  route handlers (§7)
+src/app/actions/              Server Actions (15): aiSummary, companies, connections, events, feed, home, jobs,
+                              messages, moderation, notifications, options, profile, resources, terms, users
+src/app/hooks/                React Query hooks + gates: useAuthGate, useApplyGate, useUserProfile, useUpdateProfile,
+                              useListingState, useListingPreserve, useHasSession, useDebounce, useIsClient,
+                              useCompanyEvents, useBooking (dead), feedMutations, hasUnseen*/hasPending* badges
+src/services/                 17 wrappers: ai_summary, auth, company, connections, contactus, cvPrefill,
+                              cvTextExtract, events, feeds, home, jobs, messages, moderation, notifications,
+                              options, profile, resources
+src/lib/                      api.ts, endpoints.ts, authCookies.ts, authError.ts, accountStatus.ts, sessionExpiry.ts,
+                              callbackUrl.ts, publicRoutes.ts, tokenManager.ts, requireAuth.ts, clientMeta.ts,
+                              sanitizeHtml.ts, openaiServer.ts, socialAuthIntent.ts, onboardingDraft.ts,
+                              onboardingTabGuard.ts, aiSummaryDraft.ts, contactDraft.ts, profileDateBounds.ts,
+                              userSession.ts, auth-client.ts, utils.ts (+ 4 *.test.ts)
+src/context/                  ThemeContext.tsx, AuthContext
+src/components/<feature>/     authentication, commonUI (shared), company, connections, contactUs, events,
+                              helpAndSupport, home (feed), jobs, legal, messages, modals, moderation,
+                              notifications, profile (incl. AISummery/, cv/), resources, ui (shadcn), userInfo
+src/moduleCss/                CSS Modules (e.g. ai_summary.module.css, jobDetails.module.css)
+src/data/*.json               static lists (schools 617 KB, courses, locations, career status)
+src/types/, src/helpers/, src/styles/quill-content.css
+```
+
+Junk / special: `src/components/jobs/` contains a stray full project copy (package.json, next.config.ts, src/, `.env.production` with populated secrets). Only `JobListing.tsx`, `JobDetails.tsx`, `JobCoverImage.tsx` are real. `src/components/commonUI/Footer.tsx` is empty. `.a5c/` = tooling logs (ignored).
+
+## 5. Frontend Architecture
+
+- **Routes:** `/` → `/home` (feed), `/jobs`, `/jobs/[id]`, `/events`, `/events/[id]`, `/booking/[id]`, `/booking/confirmation`, `/company`, `/company/[id]`, `/resources`, `/resources/[id]`, `/profile/[username]` (param ignored — always the signed-in user's own profile; link as `/profile/<userId>`; `/profile` alone does NOT exist), `/user/[userId]` (other users), `/onboarding`, `/notifications`, `/blocked-users`, `/contact-us`, `/help-and-support`, `/auth`, `/auth/verify`, `/auth/forgot-password`, `/auth/reset-password`, `/privacy-policy`, `/terms-of-use`. Hidden: `/messages`, `/connections`.
+- **Big components:** `home/FeedPostComponent.tsx` (~3.2k lines), `profile/AISummery/SummeryGenerationModal.tsx` (~2.6k), `jobs/JobListing.tsx` (~2.6k), `home/FeedGallery.tsx` (~2.2k), `(pages)/onboarding/page.tsx` (~2.1k), `events/EventPaymentSection.tsx` (~1.7k), `commonUI/Header.tsx` (~1.45k).
+- **State:** React Query only (staleTime 60 s, gcTime 5 min, no refetch on focus, retry 1). Contexts: `ThemeContext`, `AuthContext`. No Redux/Zustand. Browser storage: drafts (onboarding `yp:onboarding:draft`, AI summary, contact form), list scroll/tab (`useListingState` → `yp:listing:<key>:state` in sessionStorage, `useListingPreserve`).
+- **Theme:** `theme_settings` cookie (0 dark, 1 light, 2 system) read pre-paint in `layout.tsx`; components branch on `isLight` from `useTheme()` and style with inline values.
+- **Navigation:**
+  - Desktop: `commonUI/Header.tsx` tabs (Home, Company, Notifications [logged in], Jobs, Events, Resources; search → `/jobs?q=`) + `commonUI/ProfileDropDown.tsx` (profile menu, theme, change password, delete account, logout).
+  - Mobile/tablet (< MUI `lg`): MUI `Drawer` (right, 280 px) inside `Header.tsx` — nav list (active when `pathname === item.path`), Profile (active on `/profile/*`), Settings (Appearance / Change Password / Delete Account / Log out).
+  - Only the notifications badge renders; no polling.
+- **Shared UI worth knowing:** `ConfirmModal` (icon badge 60 px, variants), `Avatar` (initials + name-hashed colour list; first colour `#5c646e33` is faint), `AuthGateModal`, `JobCard`, `ReportDialog`, `RepostSharedListModal`, `ChangePasswordModal`, `PhoneInputWithIP`.
+- **No error boundaries:** no `error.tsx`, `global-error.tsx`, `not-found.tsx`, `loading.tsx`.
+
+## 6. Server Layer ("backend" inside this repo)
+
+| Concept | Here |
+|---|---|
+| Middleware | `src/proxy.ts` |
+| Controllers | `src/app/actions/*.ts` (main surface), `src/app/api/**/route.ts` (special cases) |
+| HTTP client | `src/lib/api.ts` (+ `src/lib/endpoints.ts` = every backend path) |
+| Models | none (raw backend JSON; few types in `src/types/`) |
+| Auth guard | `auth: "strict"`; `requireAuth()` (`src/lib/requireAuth.ts`) in route handlers |
+
+- **Gateway (`src/lib/api.ts`):** server-only; 15 s timeout; retry 1 on network error/5xx (**all methods**); on 401 → `refreshInline` + retry once; non-2xx → `{status:"ERROR", message}`; 2xx → `{status:"OK", data: <backend body>}`; detects inactive accounts and clears cookies; never logs tokens.
+- **Business logic living here:** login auto-accepts terms v1.0 (`api/auth/login/route.ts`, `src/auth.ts`); suspended user → 403; social LOGIN never creates accounts (`src/lib/socialAuthIntent.ts`); onboarding one-tab guard (`src/lib/onboardingTabGuard.ts`); apply gate needs an AI summary (`src/app/hooks/useApplyGate.tsx`); long AI calls `timeoutMs: 120000, retries: 0` (`src/app/actions/aiSummary.ts`); profile date floors shared by onboarding and profile editor (`src/lib/profileDateBounds.ts`).
+
+## 7. API Endpoints & Integrations
+
+**Route handlers (`src/app/api/`)**
+- Auth: `auth/login`, `auth/signup_web`, `auth/verify`, `auth/refresh`, `auth/logout`, `auth/me`, `auth/get-user`, `auth/has-session`, `auth/set-user-cookie`, `auth/session/heartbeat`, `auth/[...nextauth]`.
+- Other: `create-profile`, `profile-complete`, `checkphonenumberAvailability`, `contact-us-api`, `cv-extract`, `resource-file`, `event/confirm-payment`.
+- **No callers (legacy):** `auth/signup`, `auth/social-login`, `ip-country`, `ai/chat`, `ai/chat/stream`.
+
+**Backend:** every path is in `src/lib/endpoints.ts` (`EP`). Public reads `/api/web/*`; writes and account data `/api/mobile/*` with the user token (exception: contact-us `/api/web/user/contact-us`). Auth pre-login flows (forgot / reset password, resend OTP) call `/api/mobile/auth/*` with `auth: "none"`.
+
+**Data shapes:** many actions return `api.post<any>` with the raw backend body; services probe `data`, `data.data`, `data.data.result`. Read the service before trusting a shape. Lists: `page` + `limit` with `useInfiniteQuery`; multi-filters as comma-separated strings.
+
+**External services:** backend API; Stripe (browser, publishable key only); Google Maps (key `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`); NextAuth providers (Google, LinkedIn, Apple); OpenAI via the backend (legacy local routes only).
+
+## 8. Database Architecture
+
+- **No database, ORM, schema or migrations in this repo.** Backend DB technology/schema: **[Not verified]**.
+- Entities as seen through `EP`: User/Profile, Job (→ Company; saved/applied by User), Company (followed by User), Event (→ Company) + Booking (User × Event, payment), Feed post + Comment + Reaction + Repost, Resource (+ category), Notification, Block/Report, Connection/Message (hidden), AI summary (questions, CV prefill, generated summary).
+- The backend DB is shared with the mobile app → every write from web is real shared data. Delete-comment reuses `update-comment` with a flag (TODO `src/app/actions/feed.ts`).
+
+## 9. Authentication & Authorization
+
+- **Password login:** `POST /api/auth/login` → backend `/api/mobile/auth/login` → sets cookies; 2FA → `otp_pending` → `/auth/verify` → `/api/auth/verify`.
+- **Social:** NextAuth (`src/auth.ts`) `signIn` callback → backend login (or signup + login) → same cookies.
+- **Forgot password:** `/auth/forgot-password` → `forgotPassword()` server action (returns `{status:"ERROR", message}` on failure, e.g. "No account found…") → `/auth/reset-password`.
+- **Cookies** (set/clear ONLY via `src/lib/authCookies.ts`): `access`, `refresh` (httpOnly; session-only until onboarding done), `yp_session_id` (httpOnly), `otp_pending` (httpOnly, 10 min), `profile_completed`, `yp_device_id`, `login_type`, `theme_settings`, `yp_auth_hint`.
+- **Refresh in 3 places:** `src/proxy.ts` (calls own `/api/auth/refresh` via `NEXT_PUBLIC_APP_URL`), `src/lib/api.ts` (`refreshInline` on 401), `src/lib/tokenManager.ts` (browser `ensureValidToken`).
+- **Inactive account:** `ACCOUNT_INACTIVE` (`src/lib/accountStatus.ts`) is distinct from `UNAUTHENTICATED`; `src/lib/sessionExpiry.ts` does a single idempotent client teardown (logout + redirect) when the backend account is gone.
+- **Authorization here = logged in or not.** Account-only pages: `/notifications`, `/blocked-users` (+ hidden `/messages`, `/connections`). Lists must match by hand: `ACCOUNT_ONLY_PATHS` (`src/proxy.ts`) = `ACCOUNT_ONLY_ROUTES` (`src/lib/publicRoutes.ts`). Real permissions are enforced by the backend. Gated actions use `useAuthGate` (login modal).
+- Redirect targets: `isSafeCallbackUrl()` (`src/lib/callbackUrl.ts`).
+
+## 10. Key Workflows / Data Flow
+
+1. **New API call:** `EP` path → action (`api.post`, auth mode) → service (unwrap envelope) → React Query hook → invalidate keys after writes.
+2. **Paid booking:** `checkSeatAvailabilityAction` → `createBookingAction` (backend creates PaymentIntent, returns `client_secret`) → Stripe `PaymentElement` + `confirmPayment` in browser → `POST /api/event/confirm-payment` (errors ignored; backend webhook fallback **[Not verified]**) → on failure/dismiss `cancelBookingAction`.
+3. **AI summary (Profile → Profile Summary → Get Started):** questions (`/api/mobile/questions`) → if a CV is uploaded, "CV detected" choice: **Auto-fill from my CV** (`prefillFromCv`, CV prefill via `/api/cv-extract` → backend `/api/mobile/cv-prefill`; CV answers typed into user bubbles flagged `fromCv` → "FROM YOUR CV" label) or **I'll answer manually** → backend `/api/mobile/generate-summary` → `/api/mobile/add-summary`. 30-day cooldown enforced by backend (429). Draft saved in session storage (`aiSummaryDraft`).
+4. **Apply to job:** `useApplyGate` requires login + AI summary.
+5. **Lists:** filters/tab/scroll persisted with `useListingState` (sessionStorage) so Back restores state.
+6. **Onboarding:** multi-step page with local draft, one-tab guard; `profile_completed` cookie gates the app.
+
+## 11. Environment Configuration (names only — never values)
+
+Read by code: `BACKEND_URL` (server), `NODE_ENV`, `OPENAI_API_KEY` (legacy AI routes only), `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_STORAGE_URL` (prefix for relative event/resource images), `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `NEXT_PUBLIC_APP_VERSION`, `NEXT_PUBLIC_OPENAI_API_KEY` (fallback — must NOT be set). NextAuth reads `AUTH_SECRET`, `NEXTAUTH_URL`, `AUTH_GOOGLE_ID/SECRET`, `AUTH_LINKEDIN_ID/SECRET`, `AUTH_APPLE_ID/SECRET`.
+
+Files: `.env.example` (names), `.env.local` (points at a real backend shared with mobile), `.env.production` (root; populated), `src/components/jobs/.env.production` (stray; populated). `.env*` are git-ignored except `.env.example`. `.env.example` drift: missing `NEXT_PUBLIC_STORAGE_URL`, `OPENAI_API_KEY`; lists unused/legacy names.
+
+## 12. Build, Development & Deployment
+
+```
+npm install        # node_modules here is installed on WINDOWS (win32 native bindings)
+npm run dev        # next dev → http://localhost:3000 (user runs it from Windows)
+npm run build      # next build
+npm start          # next start
+npm run lint       # eslint (slow on /mnt/e)
+npx tsc --noEmit   # type check (times out under WSL)
+npm test           # vitest run (fails under WSL — win32 bindings only)
+```
+- `next.config.ts`: `serverExternalPackages: ["canvas","pdf-parse"]`; `experimental.serverActions.bodySizeLimit: "8mb"` (CV upload); `images.remotePatterns`: `youngprofessionals.global`, `admin.youngprofessionals.global`, `storage.googleapis.com`; JSON content type for `/.well-known/apple-app-site-association`.
+- Dev cache: `.next/` (ignored). If CSS changes are not served, delete `.next` and restart (see CLAUDE.md §3).
+- Deployment target, CI, staging/prod: **[Not verified]** (no vercel.json, Dockerfile or CI config).
+- Git: `main` on GitHub `yp_web`; collaborators merge `devS` into `main`.
+
+## 13. Important Dependencies & Technical Decisions
+
+- BFF pattern: browser never sees tokens (httpOnly cookies → Bearer added server-side in `api.ts`).
+- Server Actions used for reads and writes (Next runs them one at a time per client → can slow pages with many queries).
+- Server Actions return error envelopes instead of throwing (production hides thrown messages).
+- Theming by inline `isLight` branches, not CSS variables (57 files).
+- Pages client-rendered; no SSR data fetching / SEO metadata.
+- Messages/connections features built but hidden until release (`_disabled`, `DISABLED_PATHS`).
+- Styling fixes for one screen are kept scoped (wrapper/inline style) rather than changing shared components (e.g. Reposted-By avatar backing circle, ConfirmModal icon size override).
+
+## 14. Testing Setup
+
+- 6 vitest files: `src/lib/{clientMeta,onboardingDraft,sanitizeHtml,userSession}.test.ts`, `src/helpers/groupComments.test.ts`, `src/components/profile/cv/pdfFormatter.test.ts`. No vitest config (defaults). No component, route or e2e tests.
+- Zero automated coverage for: auth/refresh, proxy redirects, payment/booking, onboarding, apply gate, file proxies, all UI.

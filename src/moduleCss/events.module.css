@@ -146,6 +146,14 @@
   gap: 16px;
 }
 
+/* Events page (All Events / My Bookings + loading skeleton): cards fill the
+   full list width. The 844px cap on .event_card left empty space on the right
+   at 1280px, tablet and other mid widths. Scoped to this grid so the company
+   page's event cards (CompanyEventsSection, own columns) keep the cap. */
+.event_cards_grid .event_card {
+  max-width: none;
+}
+
 /* Event Card - Horizontal layout with glassmorphism
  *
  * The translucent background stays; the `backdrop-filter: blur(12px)` that used

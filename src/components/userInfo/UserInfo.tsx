@@ -722,13 +722,17 @@ function ReadOnlyProfileImageCard ({
   return (
     <div className={styles.profileImageCard}>
       <div className={styles.imageseditedsection_userProfile}>
-        <div className={styles.imageCard}>
+        {/* @container: lets the initials below size against this box. */}
+        <div className={`${styles.imageCard} @container`}>
           <Avatar
             imageUrl={imageSrc}
             firstName={firstName}
             lastName={lastName}
             size={130}
-            className='w-full h-full'
+            // Initials = 40% of the circle's real width (Avatar uses a fixed
+            // 52px, which touched the edge when the circle shrinks on narrow
+            // screens). Same fix as ProfileImageCard; shared Avatar untouched.
+            className='w-full h-full !text-[40cqw]'
             onClick={onImageClick}
           />
         </div>

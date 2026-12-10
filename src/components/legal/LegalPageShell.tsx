@@ -108,7 +108,9 @@ export default function LegalPageShell({
         background: isLight ? '#F4F6FF' : '#040F1F',
       }}
     >
-      <div className='w-full max-w-[1200px] mx-auto py-6 px-4 md:px-0'>
+      {/* Side padding is kept up to xl: between md and the 1200px max width the card
+          would otherwise touch the viewport edges (tablet view cut-off). */}
+      <div className='w-full max-w-[1200px] mx-auto py-6 px-4 md:px-6 xl:px-0'>
         {/* Page Header */}
         <div className='mb-6'>
           <h1

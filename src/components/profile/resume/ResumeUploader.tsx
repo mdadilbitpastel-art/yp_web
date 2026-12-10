@@ -32,8 +32,10 @@ interface ResumeUploaderProps {
 }
 
 // Token-based ghost button — theme-aware, no hardcoded colours.
+// Mobile-first: slightly tighter padding / 13px text below `sm` so View +
+// Reupload + Remove fit on one row down to ~320px screens.
 const ghostBtn =
-  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-foreground/80 transition-colors cursor-pointer hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none";
+  "inline-flex items-center gap-1 rounded-md px-1.5 py-1.5 text-[13px] sm:gap-1.5 sm:px-2.5 sm:text-sm font-medium text-foreground/80 transition-colors cursor-pointer hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none";
 
 // Primary CTA — reuses the app's gradient button at the same size as the
 // Profile Summary "Get Started" button.
@@ -118,8 +120,11 @@ export default function ResumeUploader({ user, onUpdated }: ResumeUploaderProps)
     <div className="mt-4">
       <div className="card_custom card_dark-bg">
         <div className={styles.profileInfo}>
-          <div className={styles.nameWrapper}>
-            <div className="flex items-center gap-1.5">
+          {/* flex-wrap (this card only): on phones the title + 3 header
+              buttons don't fit on one row, so the buttons drop to their own
+              full-width row instead of squeezing the title. */}
+          <div className={`${styles.nameWrapper} flex-wrap`}>
+            <div className="flex shrink-0 items-center gap-1.5">
               <h2 className={styles.section_title}>Upload CV</h2>
 
               {/* Info tooltip — reuses the shared commonUI/ToolTip (portalled so
@@ -153,7 +158,9 @@ export default function ResumeUploader({ user, onUpdated }: ResumeUploaderProps)
             {/* Header actions (top-right) — present once a resume is selected,
                 including while uploading (disabled during the save). */}
             {hasResume && (
-              <div className="flex flex-wrap items-center justify-end gap-1">
+              // Mobile: own full-width row, buttons spread evenly (still wraps
+              // on very narrow screens, never overflows). sm+: top-right.
+              <div className="flex w-full flex-wrap items-center justify-between gap-0.5 sm:w-auto sm:justify-end sm:gap-1">
                 <button
                   type="button"
                   className={ghostBtn}
@@ -161,7 +168,7 @@ export default function ResumeUploader({ user, onUpdated }: ResumeUploaderProps)
                   disabled={isBusy}
                   aria-label="View resume"
                 >
-                  <Eye size={16} aria-hidden="true" />
+                  <Eye size={16} className="size-3.5 sm:size-4" aria-hidden="true" />
                   View
                 </button>
                 <button
@@ -171,7 +178,7 @@ export default function ResumeUploader({ user, onUpdated }: ResumeUploaderProps)
                   disabled={isBusy}
                   aria-label="Reupload resume"
                 >
-                  <RefreshCw size={16} aria-hidden="true" />
+                  <RefreshCw size={16} className="size-3.5 sm:size-4" aria-hidden="true" />
                   Reupload
                 </button>
                 <button
@@ -181,7 +188,7 @@ export default function ResumeUploader({ user, onUpdated }: ResumeUploaderProps)
                   disabled={isBusy}
                   aria-label="Remove resume"
                 >
-                  <Trash2 size={16} aria-hidden="true" />
+                  <Trash2 size={16} className="size-3.5 sm:size-4" aria-hidden="true" />
                   Remove
                 </button>
               </div>

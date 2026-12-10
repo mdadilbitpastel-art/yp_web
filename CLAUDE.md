@@ -1,242 +1,143 @@
 @AGENTS.md
 
-# YP-Web — Project Reference for Claude
+# YP-Web — Claude Code Instructions
 
-> Read this before every task. It replaces re-scanning the codebase.
-> Verified against the code on 2026-12-08 (Next.js 16.3.1, 333 TS/TSX files, ~71k lines).
-> Tags used below: **[Confirmed bug]**, **[Risk]** (potential issue), **[Rec]** (recommendation), **[Not verified]**.
+> Primary instruction file. Last verified against the code: **2026-12-10** (branch `main`, HEAD `88f9a94`).
 > The `@AGENTS.md` line above is written by `next dev` — keep it. It means: read `node_modules/next/dist/docs/` before writing Next.js code (Next 16 differs from older versions).
 
 ---
 
-## 1. Project Overview
+## 0. MANDATORY — Start of Every Session / Before ANY Task
 
-- **What:** web client of "Young Professionals" ("Young Pro"), a career platform: jobs, events (free + paid via Stripe), companies, social feed, career resources, profiles with an AI-written strengths summary, notifications, blocking/reporting.
-- **Users:** students / early-career users; anonymous visitors can browse most pages; the same accounts are used by a mobile app (backend `/api/mobile/*`, deep-link files in `public/.well-known/`).
-- **What this repo is:** a Next.js front end + thin server layer (BFF = backend-for-frontend). **No database, no business data.** All data and rules live in a separate backend API (`BACKEND_URL`).
-- **Not in this repo:** the backend, its DB, the admin system that publishes jobs/events/resources.
+Before implementing ANY task you MUST:
 
-## 2. Technology Stack
+1. Read this complete `CLAUDE.md`.
+2. Read `PROJECT_ARCHITECTURE.md` (how the app is built — structure, data flow, auth, APIs).
+3. Read `PROJECT_PROGRESS.md` (what is done, in progress, pending, known bugs).
+4. Inspect the current project structure and the implementation relevant to the task (code beats docs — if they disagree, trust the code and fix the doc).
+5. Identify the current status and any related pending work / known bugs in `PROJECT_PROGRESS.md`.
+6. Confirm your understanding (short plan: files, changes, risks) and **wait for approval** before significant changes.
 
-| Area | Tech (package.json range) | Use |
+**Never start implementation without reviewing all three files.**
+
+## 1. Documentation Map
+
+| File | Purpose | Update when |
 |---|---|---|
-| Framework | `next` ^16 (installed 16.3.1, App Router, Turbopack dev), `react` ^19 | Pages, Server Actions, route handlers, `src/proxy.ts` |
-| Language | TypeScript ^5, `strict`, alias `@/*` → `src/*` | |
-| Server data in browser | `@tanstack/react-query` ^5 | All queries/mutations, caching |
-| Auth (social only) | `next-auth` ^5.0.0-beta.30 | Google, LinkedIn, Apple (`src/auth.ts`) |
-| UI | shadcn/ui on Radix (`src/components/ui/*`), some MUI 7, `lucide-react` | |
-| Styling | Tailwind v4, CSS Modules (`src/moduleCss/*`), `globals.css`, many inline styles | Dark (default) + light theme |
-| Payments | `@stripe/stripe-js`, `@stripe/react-stripe-js` (browser only) | Paid event booking |
-| Files | `pdf-parse` (server), `pdfjs-dist`, `jspdf`, `react-easy-crop` | CV text, PDF export, avatar crop |
-| Sanitizing | `dompurify` via `src/lib/sanitizeHtml.ts` | Backend HTML |
-| Forms | `react-hook-form` + `zod` (ContactUs only), `libphonenumber-js` | |
-| Tests / lint | `vitest` ^4, Testing Library, ESLint 9 + `eslint-config-next` | |
+| `CLAUDE.md` | Rules, workflow, environment, standards | Rules / workflow / environment change |
+| `PROJECT_ARCHITECTURE.md` | Verified architecture reference | Structure, routes, APIs, auth, data flow, config change |
+| `PROJECT_PROGRESS.md` | Status, completed / ongoing / pending work, bugs, decisions | After every significant task |
+| `docs/SERVER_SWITCH_*.md` | Guide to re-add the removed VM→Cloud Run backend switch | Only for that feature |
+| `<TASK>_REPORT.txt` (root) | Per-task footprint report the user asks for | Each task (user usually moves them to `E:\bitpastel\Main-projects\yp-doc\`) |
 
-**Installed but unused in live code:** `axios`, `ai`, `@ai-sdk/groq`, `@ai-sdk/xai`, `@google/generative-ai`, `react-markdown`, `remark-gfm`, `react-window`, `react-virtualized-auto-sizer`, `@tanstack/react-query-devtools`; `media-chrome` and `@cyntler/react-doc-viewer` only in dead components. `openai` only in legacy routes.
+## 2. Tech Stack (summary — details in PROJECT_ARCHITECTURE.md §2)
 
-## 3. Application Architecture
+Next.js 16.3.1 (App Router, Turbopack dev) · React 19.2 · TypeScript 5.9 (strict, alias `@/*` → `src/*`) · React Query 5 · NextAuth 5 beta (social only) · Tailwind v4 + CSS Modules + `globals.css` + inline styles · shadcn/Radix + some MUI 7 · lucide-react · react-toastify 11 · Stripe.js · vitest 4.
+This repo is a **front end + thin BFF server layer. No database.** All data lives in a separate backend (`BACKEND_URL`) shared with the mobile app.
 
-```
-Browser (client components)
-  └─ React Query hook → src/services/<domain>.services.ts
-        └─ Server Action src/app/actions/<domain>.ts   (POST to Next server)
-              └─ src/lib/api.ts  (gateway: Bearer from httpOnly cookie, timeout/retry, refresh on 401)
-                    └─ Backend  ${BACKEND_URL}/api/web/*  (public)   /api/mobile/* (gated)
-src/proxy.ts runs first on EVERY request (Next 16 name for middleware).
-src/app/api/**/route.ts = special cases (auth cookies, file proxy, payment confirm) — call backend with their own fetch.
-Stripe.js talks to Stripe directly from the browser. AI (OpenAI) is called by the BACKEND.
-```
+## 3. Development Environment (important)
 
-- **Pages are client-rendered.** Page files only `await params` and render one client component; no server-side data fetching, no per-page metadata.
-- **"Pages public, interactions gated."** Anonymous users browse; gated actions open a login modal (`useAuthGate`).
-- **Auth modes on every gateway call:** `none` (never send token), `soft` (send if present; public reads), `strict` (required; returns `code: "UNAUTHENTICATED"` without calling backend).
-- **Envelope (all actions):** `{ status: "OK"|"ERROR", code?, message?, data }`. Codes the UI depends on: `UNAUTHENTICATED` (open login gate), `ACCOUNT_INACTIVE` (global logout in `ReactQueryProvider.tsx`).
-- The temporary VM→Cloud Run backend switch was **removed**; single `BACKEND_URL`. Re-add guide: `docs/SERVER_SWITCH_REIMPLEMENTATION.md` (old doc: `docs/SERVER_SWITCH_MIGRATION.md`).
+- Project path: `E:\bitpastel\Main-projects\YP-Web-08-12-2026` (WSL: `/mnt/e/bitpastel/Main-projects/YP-Web-08-12-2026`).
+- `node_modules` is installed on **Windows** (win32 native bindings). The user runs `npm run dev` from Windows → http://localhost:3000.
+  - Under WSL, `vitest`, `next dev` and native tools fail (missing linux bindings). `npx eslint` works.
+  - To run node tooling with Windows node from WSL: `cmd.exe /c "node ..."` (run from `/mnt/c/Windows/Temp`).
+  - WSL cannot reach Windows `localhost:3000`; use `/mnt/c/Windows/System32/curl.exe` to fetch pages / served CSS / JS.
+  - Headless Chrome for checks: `"/mnt/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --dump-dom` with a `file://wsl.localhost/$WSL_DISTRO_NAME/...` URL (min window width ≈500px — use iframes for narrower widths); `--screenshot='C:\Windows\Temp\x.png'` saves an image to inspect (copy it back to the scratchpad and read it).
+- **Line endings:** working files are **CRLF** (repo stores LF). Preserve CRLF when editing; under WSL use `git diff --ignore-cr-at-eol` (plain `git status` shows every file modified and is slow).
+- **ESLint:** `-f unix` is NOT available (silently "clean"). Use `npx eslint -f json <file>` and compare with HEAD: `git show HEAD:<file> | npx eslint -f json --stdin --stdin-filename <file>`.
+- **Stale dev cache:** the running dev server can keep serving OLD compiled CSS even after a restart. If a change "doesn't work", fetch the served asset first; if stale → user stops server, deletes `.next`, restarts, hard-refreshes (Ctrl+Shift+R).
+- `/mnt/e` is slow: `npm run lint` ≈4 min, `npx tsc --noEmit` > 5 min (times out).
 
-## 4. Project Directory Structure
+## 4. Working Rules (the user's standing requirements)
 
-```
-src/proxy.ts                 request gate (device id, token refresh, redirects)
-src/auth.ts                  NextAuth (social sign-in → backend login → cookies)
-src/app/layout.tsx           root HTML, fonts, pre-paint theme + auth-hint scripts, <Providers>
-src/app/providers/           Providers.tsx, ReactQueryProvider.tsx (global query defaults)
-src/app/(pages)/             main site (route group, no URL segment); layout.tsx shows Header
-  _disabled/                 messages, connections — built, hidden (also DISABLED_PATHS in proxy.ts)
-src/app/auth/                login/sign-up, verify (OTP), forgot/reset password
-src/app/api/                 route handlers (auth/*, cv-extract, resource-file, event/confirm-payment, …)
-src/app/actions/             Server Actions, one file per domain (15)
-src/app/hooks/               React Query hooks + gates (useAuthGate, useApplyGate, useUserProfile…)
-src/services/                browser wrappers over actions; throw UnauthenticatedError
-src/lib/                     api.ts, endpoints.ts, authCookies.ts, callbackUrl.ts, publicRoutes.ts,
-                             tokenManager.ts, requireAuth.ts, clientMeta.ts, sanitizeHtml.ts, openaiServer.ts
-src/components/<feature>/    UI; shared: commonUI/, ui/ (shadcn)
-src/data/*.json              static lists (schools 617 KB, courses, locations, career status)
-docs/                        server-switch docs
-```
+The user is a backend developer new to this front end, reads replies in the VS Code terminal, and sends task briefs in chunks with phases: **inspect (read-only) → propose → WAIT for explicit approval → implement → verify → root TXT report.**
 
-Junk: `src/components/jobs/` contains a stray full project copy (package.json, next.config.ts, src/auth.ts, `.env.production` with populated secrets). Only `JobListing.tsx`, `JobDetails.tsx`, `JobCoverImage.tsx` are real. `src/components/commonUI/Footer.tsx` is empty. `.a5c/` = tooling logs.
+- Do **only** what was requested. Recommend extra improvements separately; never implement them without permission.
+- Ask before changing **shared components** or **global styles**; explain blast radius first.
+- Preserve existing functionality, dark + light themes, desktop + mobile layouts.
+- **No commits, pushes, merges or deploys** unless explicitly asked.
+- Always review the final `git diff` and confirm only intended files changed.
+- Always create the requested root-level TXT report after implementation (concise, numbered items, mark untested things "NOT TESTED").
+- Report real results only. **Never claim success without verification**; say clearly what you could not test (Claude cannot click through the app in a browser).
+- Replies: compact, **vertical lists, no wide tables** (terminal), minimum tokens.
+- Never print/copy values from `.env*` files. No secrets in docs, reports, or `NEXT_PUBLIC_*` vars.
+- Don't touch other people's uncommitted changes.
 
-## 5. Frontend Architecture
+## 5. Coding Standards & Conventions
 
-- **Routes:** `/home` (feed), `/jobs`, `/jobs/[id]`, `/events`, `/events/[id]`, `/booking/[id]`, `/booking/confirmation`, `/company`, `/company/[id]`, `/resources`, `/resources/[id]`, `/profile/[username]` (param ignored — always own profile; link as `/profile/<userId>`; `/profile` alone does NOT exist), `/user/[userId]`, `/onboarding`, `/notifications`, `/blocked-users`, `/contact-us`, `/help-and-support`, `/auth/*`, `/privacy-policy`, `/terms-of-use`. `/` → `/home`.
-- **Big components:** `home/FeedPostComponent.tsx` (3,251 lines), `profile/AISummery/SummeryGenerationModal.tsx` (2,569), `jobs/JobListing.tsx` (2,572), `home/FeedGallery.tsx` (2,164), `(pages)/onboarding/page.tsx` (2,146), `events/EventPaymentSection.tsx` (1,685), `commonUI/Header.tsx` (1,420).
-- **State:** React Query only (staleTime 60 s, gcTime 5 min, no refetch on focus, retry 1). Context: `ThemeContext`, `AuthContext`. No Redux/Zustand. Browser storage: drafts (onboarding `yp:onboarding:draft`, AI summary, contact form), list scroll/tab (`useListingState`, `useListingPreserve`).
-- **Theme:** `theme_settings` cookie (0 dark, 1 light, 2 system) read pre-paint in `layout.tsx`; components mostly branch on `isLight` (57 files) — style both themes.
-- **Nav:** `Header.tsx` (Home, Company, Notifications [logged in], Jobs, Events, Resources; search → `/jobs?q=`), `ProfileDropDown.tsx`. Only the notifications badge renders; no polling.
-- **No error boundaries:** no `error.tsx`, `global-error.tsx`, `not-found.tsx`, `loading.tsx` anywhere.
+- **Smallest safe change.** No refactors / rewrites / new dependencies without need and approval.
+- **Data flow (new API calls):** add path to `EP` (`src/lib/endpoints.ts`) → Server Action in `src/app/actions/<domain>.ts` via `api.post` with the right auth mode (`soft` public read · `strict` write/account · `none`) → service in `src/services/` (unwrap envelope, throw `UnauthenticatedError` on `UNAUTHENTICATED`) → React Query hook; invalidate affected keys after writes.
+- **Server Actions must RETURN errors, not throw** — thrown messages are hidden in production and show as dev "Console Error" overlays (see `forgotPassword` in `src/services/auth.services.ts`).
+- Envelope everywhere: `{ status: "OK"|"ERROR", code?, message?, data }`.
+- **Theming:** components branch on `isLight` from `useTheme()` (`src/context/ThemeContext.tsx`) with inline styles — always style both themes.
+- Cookies only via `src/lib/authCookies.ts`. Sanitize backend HTML with `src/lib/sanitizeHtml.ts`. Disable submit while pending; no retries on writes.
+- Keep comments explaining *why* for non-obvious styling/logic (existing code style).
+- Mobile breakpoints in use: MUI `lg` for the header drawer, `767px` and `480px` in CSS.
 
-## 6. Backend Architecture (server layer in this repo)
+## 6. Critical Areas — Do Not Change Carelessly
 
-| Backend concept | Here |
-|---|---|
-| Middleware | `src/proxy.ts` |
-| Controllers | `src/app/actions/*.ts` (main surface), `src/app/api/**/route.ts` (special cases) |
-| HTTP client | `src/lib/api.ts` (+ `src/lib/endpoints.ts` = every backend path) |
-| Models | none (raw backend JSON; few types in `src/types/`) |
-| Auth guard | `auth:"strict"`; `requireAuth()` (`src/lib/requireAuth.ts`) in route handlers |
+`src/proxy.ts` · `src/lib/api.ts` · `src/lib/authCookies.ts` · `src/lib/tokenManager.ts` · `src/app/api/auth/**` · `src/auth.ts` · `src/lib/callbackUrl.ts` · `src/app/providers/*` + `src/app/layout.tsx` · `events/EventPaymentSection.tsx` + `api/event/confirm-payment` (money) · `api/resource-file`, `api/cv-extract` (SSRF allow-lists) · `src/lib/sanitizeHtml.ts` · onboarding (`src/app/(pages)/onboarding/*`, `src/lib/onboarding*.ts`) · `next.config.ts` · `public/.well-known/*` · `src/app/(pages)/_disabled/*` (planned release).
+High blast radius shared UI: `commonUI/Header.tsx`, `commonUI/Avatar.tsx` (18 users), `commonUI/ConfirmModal.tsx`, `commonUI/JobCard.tsx`, `moderation/ReportDialog.tsx`, `src/app/globals.css`, `useUserProfile.ts`, `useAuthGate.tsx`.
 
-- **Route handlers:** `auth/{login,signup_web,verify,refresh,logout,me,get-user,has-session,set-user-cookie,session/heartbeat,[...nextauth]}`; `create-profile`, `profile-complete`, `checkphonenumberAvailability`, `contact-us-api`, `cv-extract`, `resource-file`, `event/confirm-payment`, `ip-country`, `ai/chat`, `ai/chat/stream`. **No callers:** `auth/signup`, `auth/social-login`, `ip-country`, `ai/chat*` (legacy).
-- **Gateway (`src/lib/api.ts`):** server-only; 15 s timeout; retry 1 on network error/5xx (**all methods**); on 401 → `refreshInline` + retry once; detects inactive accounts and clears cookies; never logs tokens.
-- **Business logic living here:** login auto-accepts terms v1.0 (`api/auth/login/route.ts`, `src/auth.ts`); suspended user → 403; social LOGIN never creates accounts (`src/lib/socialAuthIntent.ts`); onboarding one-tab guard (`src/lib/onboardingTabGuard.ts`); apply gate needs AI summary (`src/app/hooks/useApplyGate.tsx`); long AI calls `timeoutMs:120000, retries:0` (`src/app/actions/aiSummary.ts`).
+## 7. Task Workflow
 
-## 7. Database Architecture
-
-- **No database, ORM, schema or migrations in this repo.** Backend DB technology/schema: **Not verified** (not visible).
-- Entities as seen through `src/lib/endpoints.ts`: User/Profile, Job (→ Company; saved/applied by User), Company (followed by User), Event (→ Company) + Booking (User × Event, payment), Feed post + Comment + Reaction + Repost, Resource (+ category), Notification, Block/Report, Connection/Message (hidden).
-- Writes go to `/api/mobile/*` with the user token (contact-us is the exception, `/api/web/user/contact-us`). Delete-comment reuses `update-comment` with a flag (TODO in `src/app/actions/feed.ts:154`).
-- The backend DB is shared with the mobile app → every write from web is real shared data.
-
-## 8. API Integration and Data Flow
-
-1. Add path to `EP` in `src/lib/endpoints.ts` (`/api/web/*` public, `/api/mobile/*` gated).
-2. Server Action in `src/app/actions/<domain>.ts`: `api.post<T>(EP.x, payload, { auth: "soft"|"strict" })`.
-3. Service in `src/services/<domain>.services.ts`: unwrap envelope; throw `UnauthenticatedError` (`src/lib/authError.ts`) on `UNAUTHENTICATED`, Error otherwise.
-4. React Query hook in component/`src/app/hooks/`; invalidate affected keys after writes.
-
-- Many actions return `api.post<any>` with the raw backend body; services probe `data`, `data.data`, `data.data.result`. Read the service before trusting shapes.
-- Lists: `page` + `limit` with `useInfiniteQuery`; multi-filters as comma-separated strings.
-- **Paid booking:** `checkSeatAvailabilityAction` → `createBookingAction` (backend creates PaymentIntent, returns `client_secret`) → Stripe `PaymentElement` + `confirmPayment` in browser → `POST /api/event/confirm-payment` (errors ignored; backend webhook fallback **[Not verified]**) → on failure/dismiss `cancelBookingAction`. Only the publishable key is in this repo.
-- **AI summary:** questions (`/api/mobile/questions`) → optional CV prefill (`/api/cv-extract` → backend `/api/mobile/cv-prefill`) → backend `/api/mobile/generate-summary` → `/api/mobile/add-summary`. 30-day cooldown enforced by backend (429).
-
-## 9. Authentication and Authorization
-
-- **Password login:** `POST /api/auth/login` → backend `/api/mobile/auth/login` → sets cookies; 2FA → `otp_pending` → `/auth/verify` → `/api/auth/verify`.
-- **Social:** NextAuth (`src/auth.ts`) `signIn` callback → backend login (or signup + login) → same cookies.
-- **Cookies** (set/clear ONLY via `src/lib/authCookies.ts`): `access`, `refresh` (httpOnly; session-only until onboarding done), `yp_session_id` (httpOnly), `otp_pending` (httpOnly, 10 min), `profile_completed`, `yp_device_id`, `login_type`, `theme_settings`, `yp_auth_hint`.
-- **Refresh happens in 3 places:** `src/proxy.ts` (calls own `/api/auth/refresh` via `NEXT_PUBLIC_APP_URL`), `src/lib/api.ts` (`refreshInline` on 401), `src/lib/tokenManager.ts` (browser `ensureValidToken`).
-- **Authorization here = logged in or not.** Account-only pages: `/notifications`, `/blocked-users` (+ disabled `/messages`, `/connections`). Lists must match: `ACCOUNT_ONLY_PATHS` (`src/proxy.ts`) = `ACCOUNT_ONLY_ROUTES` (`src/lib/publicRoutes.ts`). Real permissions are enforced by the backend.
-- Redirect targets: `isSafeCallbackUrl()` (`src/lib/callbackUrl.ts`) — see issue C1.
-
-## 10. Important Modules and Dependencies
-
-```
-components → app/hooks → services → app/actions → lib/api → lib/endpoints
-app/api/*  → lib/authCookies, lib/clientMeta, lib/requireAuth
-proxy.ts   → lib/authCookies, lib/clientMeta, lib/callbackUrl
-```
-Shared, high blast radius: `src/lib/api.ts`, `src/lib/authCookies.ts`, `src/proxy.ts`, `src/app/providers/*`, `src/app/(pages)/layout.tsx`, `commonUI/Header.tsx`, `commonUI/JobCard.tsx` (jobs + company pages), `moderation/ReportDialog.tsx` (feed, gallery, profiles, chat), `commonUI/ConfirmModal.tsx`, `app/hooks/useUserProfile.ts` (`["user-profile"]` read by Providers, Header, profile, gates), `app/hooks/useAuthGate.tsx`.
-Cross-feature: jobs + events reused in company pages; apply gate depends on profile AI summary; blocking invalidates feeds/comments/profile/connections caches.
-
-## 11. Environment Configuration (names only)
-
-Read by code: `BACKEND_URL` (server), `NODE_ENV`, `OPENAI_API_KEY` (legacy AI routes only), `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_STORAGE_URL` (prefix for relative event/resource images), `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `NEXT_PUBLIC_APP_VERSION`, `NEXT_PUBLIC_OPENAI_API_KEY` (fallback — must NOT be set). NextAuth reads `AUTH_SECRET`, `NEXTAUTH_URL`, `AUTH_GOOGLE_ID/SECRET`, `AUTH_LINKEDIN_ID/SECRET`, `AUTH_APPLE_ID/SECRET`.
-
-Files: `.env.example` (names), `.env.local`, `.env.production` (root; populated), `src/components/jobs/.env.production` (stray; populated). `.gitignore` excludes `.env*` (except `.env.example`), `node_modules`, `.a5c/` — but NOT `.next/`.
-`.env.example` drift: missing `NEXT_PUBLIC_STORAGE_URL`, `OPENAI_API_KEY`; lists unused `NEXT_PUBLIC_GEMINI_API_KEY`, `NEXT_PUBLIC_GROQ_API_KEY`, `NEXT_PUBLIC_OPENAI_API_KEY`, and `BASIC_AUTH_*` (refers to a `src/middleware.ts` that does not exist).
-Never print or copy values from env files.
-
-## 12. Development and Production Commands
-
-```
-npm install            # node_modules here was installed on WINDOWS (win32 native bindings)
-npm run dev            # next dev → http://localhost:3000
-npm run build          # next build
-npm start              # next start
-npm run lint           # eslint (≈4 min on /mnt/e; currently 740 problems, mostly no-explicit-any)
-npx tsc --noEmit       # type check (>5 min on /mnt/e under WSL — timed out)
-npm test               # vitest run
-npm run test:watch
-```
-- Run commands from the same OS that installed `node_modules`. Under WSL, vitest fails (`Cannot find module './rolldown-binding.wasi.cjs'`) because only win32 bindings are installed. Switching OS = delete `node_modules` + `npm install`.
-- WSL on `/mnt/e` is very slow; a Linux-side copy or native Windows is faster.
-- **Run git from Windows.** The commit was made with CRLF line endings; WSL git shows every file as modified (line endings only — `git diff --ignore-cr-at-eol` is empty) and `git status` takes >2 min.
-
-## 13. Build and Deployment Process
-
-- `next.config.ts`: `serverExternalPackages: ["canvas","pdf-parse"]`; `experimental.serverActions.bodySizeLimit: "8mb"` (CV upload); `images.remotePatterns`: `youngprofessionals.global`, `admin.youngprofessionals.global`, `storage.googleapis.com`; `Content-Type: application/json` header for `/.well-known/apple-app-site-association`.
-- Deployment target, CI, staging/prod setup: **Not verified** (no vercel.json, Dockerfile or CI config).
-- **Git:** repo initialised 2026-12-08 — branch `main`, one commit ("1st commit"), remote `origin` on GitHub (`yp_web`). No `.env*` files are tracked (only `.env.example`). **[Risk]** `.gitignore` does not ignore `.next/` — ~1,970 build files are committed (and the stray `src/components/jobs/` copy is tracked); **[Rec]** add `.next/`, `*.tsbuildinfo`, `next-env.d.ts` to `.gitignore` and untrack `.next` (needs approval).
-
-## 14. Testing Strategy
-
-- Only 5 unit test files: `src/lib/{clientMeta,onboardingDraft,sanitizeHtml,userSession}.test.ts`, `src/helpers/groupComments.test.ts`. No vitest config (defaults). No component, route, or e2e tests.
-- Critical flows with **zero automated coverage:** auth/refresh, proxy redirects, payment/booking, onboarding, apply gate, file proxies.
-- Therefore manual verification is mandatory: logged out / logged in / not onboarded / expired access cookie; both themes; mobile + desktop; core-flow regression (feed, jobs, events, company, resources, profile save, notifications, login/logout, Back restores list state).
-- Last run (2026-12-08): eslint 740 problems (376 errors); tsc timed out; vitest could not start under WSL (see §12).
-
-## 15. Confirmed Issues and Potential Risks
-
-Format: file — issue — why it matters — affected functionality — precaution.
-
-**Confirmed bugs**
-- **C1** `src/lib/callbackUrl.ts:24` (used `src/proxy.ts:286`, Login/SignUp/Verify/social buttons) — only rejects `//`; `/\evil.com` passes and browsers resolve it to `https://evil.com` — open redirect / phishing — post-login redirects — reject `\` and control chars, or compare `new URL(v, origin).origin`.
-- **C2** `src/lib/api.ts:111-125` — retry (1) applies to POST too, after 5xx or 15 s timeout — backend may have committed → duplicate booking (`actions/events.ts` createBooking), application (`actions/jobs.ts` apply), comment — booking, apply, feed — retry only GET/idempotent calls or add idempotency keys; set `retries:0` on writes.
-- **C3** `src/app/api/profile-complete/route.ts` — GET, no auth/backend check, sets `profile_completed=true` and persistent cookies; if `NEXT_PUBLIC_APP_URL` unset the redirect target is `undefined/home` — onboarding bypass, side-effect GET — onboarding — POST + `requireAuth` + backend verification.
-- **C4** Error leakage: `err.message` / `String(error)` returned by `api/auth/login`, `auth/signup`, `auth/social-login`, `auth/refresh`, `contact-us-api`, `event/confirm-payment` — internals exposed; upstream HTML shows as "Unexpected token <" 500 — auth, contact, payment — generic messages, server-side logging.
-- **C5** `src/app/hooks/useApplyGate.tsx:77` — when the profile id is not loaded yet, "Generate summary" goes to `/profile?openSummary=1`, which does not exist (404) — apply/view gate — fall back to waiting for the profile or to `/home`.
-
-**Potential risks**
-- **R1** Token refresh races (3 places, no shared in-flight refresh); proxy sets refreshed cookies only on the response, so the same request's render still sees the old token and `refreshInline` refreshes again. If the backend rotates/reuses-detects refresh tokens **[Not verified]**, random logouts — all authenticated pages.
-- **R2** `src/app/api/ai/chat*` — logged-in users can send arbitrary messages to gpt-4o, no rate limit; cooldown is client-only (`useSummaryCooldown.ts` also hardcodes bypass emails); size check uses Content-Length only — OpenAI cost abuse. Routes have no live callers → remove or lock down.
-- **R3** `src/app/api/resource-file/route.ts` — serves upstream content type inline from app origin (no `nosniff`/CSP sandbox) → stored XSS if users can upload HTML/SVG to the bucket **[Not verified]**.
-- **R4** `resource-file` / `cv-extract` — host allow-list OK but `fetch` follows redirects; `cv-extract` unauthenticated, no byte cap, runs `pdf-parse` → SSRF via redirect, CPU/memory DoS.
-- **R5** `src/proxy.ts:211` sends user cookies to `NEXT_PUBLIC_APP_URL`; a misconfigured value sends the refresh token to another host; extra self-HTTP hop per expired token.
-- **R6** `event/confirm-payment` — no timeout, no 401 refresh, failures ignored client-side; if the webhook fails, booking stays pending. `BookingConfirmation.tsx:120` polls every 3 s with no cap.
-- **R7** No error boundaries — any unguarded `data.x.y` crashes the whole page; backend shapes vary (`any` everywhere).
-- **R8** `contact-us-api` — unauthenticated multipart, no size/rate limit.
-- **R9** Server Actions used for reads — Next runs them one at a time per client → slow pages with several queries.
-- **R10** `src/lib/openaiServer.ts:20` falls back to `NEXT_PUBLIC_OPENAI_API_KEY` (a name populated in `src/components/jobs/.env.production`) → key could be bundled to browsers.
-- **R11** Secrets in stray `src/components/jobs/.env.production`; root `.env.production` populated — rotate if ever shared.
-- **R12** `npm audit --omit=dev` (2026-12-08): 17 issues — 1 critical (`next` 16.3.1), 6 high (`dompurify`, `sharp`, `follow-redirects`, `source-map-js`, `zod`, `axios`[unused]), 4 moderate, 6 low.
-- **R13** Duplicate/conflicting logic: refresh ×3; `useBooking.ts` duplicates booking/Stripe logic (dead); two private-route lists that must match by hand.
-- **R14** `ResourceVideoEmbed.tsx:64` 100 ms interval never cleared if YouTube API blocked. `/api/auth/set-user-cookie` unauthenticated (spoofable display data). Login auto-accepts terms (legal/product decision).
-- **R15** Hardcoded config: developer emails in `useSummaryCooldown.ts`; backend paths fine (in `endpoints.ts`); terms version `"1.0"` hardcoded in login/social flows.
-
-## 16. Critical Areas That Must Not Be Changed Carelessly
-
-`src/proxy.ts` (raw `set-cookie` append is deliberate) · `src/lib/api.ts` · `src/lib/authCookies.ts` · `src/lib/tokenManager.ts` · `src/app/api/auth/**` · `src/auth.ts` · `src/lib/callbackUrl.ts` · `src/app/providers/*` + `src/app/layout.tsx` (every page) · `events/EventPaymentSection.tsx` + `api/event/confirm-payment` (money) · `api/resource-file`, `api/cv-extract` (SSRF allow-lists) · `src/lib/sanitizeHtml.ts` · `src/app/(pages)/onboarding/*` + `src/lib/onboarding*.ts` · `next.config.ts` · `public/.well-known/*` (mobile deep links) · `src/app/(pages)/_disabled/*` (planned release, not dead).
-
-## 17. Safe Development Workflow
-
-1. Read this file; read only the files for the task (+ direct dependencies).
+1. Session-start steps (§0).
 2. Trace the feature: page → component → hook/query key → service → action (auth mode) → `EP` path → proxy rules.
-3. `grep -rn` every shared component/hook/key/action you will touch.
-4. Write a short plan: files, changes, risks, side effects, tests. **Wait for approval.**
-5. Implement the smallest safe change following §8.
-6. Verify (§18 D), report actual results and what could not be tested.
+3. `grep -rn` every shared component / hook / key you will touch; check all dependents.
+4. Short plan (files, changes, risks, tests) → **wait for approval**.
+5. Implement the smallest change; keep CRLF.
+6. Verify (§8), review `git diff --ignore-cr-at-eol`, write the TXT report, update `PROJECT_PROGRESS.md`.
 
-## 18. Mandatory Rules for Bug Fixes and New Features
+## 8. Testing & Verification
 
-**A. Understand before implementing** — understand requirement → inspect relevant files → understand current implementation → identify dependencies/affected modules → identify side effects/risks → propose plan → **wait for approval before modifying files.** Never start coding immediately when existing functionality could be affected.
+- Automated coverage is tiny (6 vitest files — see PROJECT_ARCHITECTURE.md §14). Manual verification is mandatory.
+- Per change: ESLint before/after (JSON method §3), `git diff` review, line-ending check, CSS brace balance for CSS edits.
+- Where possible: `npm test`, `npm run build` (from Windows), served-asset check, headless-Chrome measurement for layout/CSS.
+- Manual checklist for the user: logged out / logged in / not onboarded; dark + light; mobile + desktop; core regression (feed, jobs, events, company, resources, profile save, notifications, login/logout, Back restores list state).
+- The backend is **live and shared with the mobile app** — never run destructive flows (delete account, repost, booking, payments) for testing; ask before any call to the real backend.
 
-**B. Protect existing functionality** — no unnecessary rewrites; smallest safe change; preserve APIs/contracts (backend is shared with the mobile app) unless approved; don't break backend data contracts; check shared components and all dependents first; no new dependencies without need; don't touch unrelated files; no breaking changes without approval. Keep the right auth mode (`soft` public read / `strict` write+account / `none`). No secrets in `NEXT_PUBLIC_*`. Set cookies only via `authCookies.ts`. Sanitize backend HTML. Disable submit while pending; no retries on writes.
+## 9. Git Workflow & Safety
 
-**C. Safe debugging** — get the exact error; find root cause before proposing a fix; trace through dependencies; no temporary workarounds unless approved; consider impact on other modules.
+- Branch `main`; remote `origin` (GitHub `yp_web`); collaborators also push (`devS` branch is merged into `main`).
+- Run git from Windows when possible; under WSL always use `--ignore-cr-at-eol`.
+- Check `git diff` before starting (never overwrite unknown work) and after finishing.
+- No commit / push / merge / deploy / destructive command (`reset --hard`, `checkout --`, `rm`) without explicit approval. If asked to commit, branch first if on `main` unless told otherwise.
+- `.gitignore` ignores `.next/`, `node_modules/`, `.env*` (except `.env.example`), `.a5c/`, `dist/`, `build/`, and the three doc files (see §10).
 
-**D. Testing and verification (after approval)** — run relevant tests (`npm test`), `npm run lint`, `npx tsc --noEmit`, `npm run build` where appropriate (mind §12 OS/speed caveats); verify related features manually (§14); review the full diff; report real results; state what could not be tested. Never claim success without verification.
+## 10. Documentation Maintenance Rules
 
-**E. Git and project safety** — run `git status` before starting (from Windows, see §12; under WSL use `git diff --ignore-cr-at-eol`) and review the full `git diff` after. Never overwrite uncommitted/unknown work. No commits, pushes, merges or deploys without explicit approval. No destructive commands without understanding + approval. Never modify production databases/config. `.env.local` points at a real backend shared with the mobile app — don't run destructive flows against production.
+- Keep `CLAUDE.md`, `PROJECT_ARCHITECTURE.md`, `PROJECT_PROGRESS.md` accurate and consistent; don't duplicate content between them (link instead).
+- Architecture changed → update `PROJECT_ARCHITECTURE.md` (and its "last verified" date).
+- Significant task finished → update `PROJECT_PROGRESS.md` (completed / ongoing / pending, files, decisions).
+- Record incomplete work honestly. **Never mark an unverified task as completed** — use "done in code, NOT browser-verified" or "verified by user".
+- Don't delete useful history without a reason; move obsolete items to a "resolved" list instead.
+- Never store passwords, API keys, tokens or real env values in any doc.
+- Note: these three files are listed in `.gitignore`, but `CLAUDE.md` was already tracked before that — Git keeps tracking it until it is explicitly untracked (`git rm --cached`), which needs the user's approval.
 
-## 19. Token Optimization Guidelines
+## 11. Token Optimization
 
-- Reuse this file; don't re-scan the project or repeat completed analysis.
-- Read only relevant files and necessary dependencies; skip `node_modules`, `.next`, lock files, `src/data/*.json`, assets, `src/components/jobs/` scaffolding copy.
-- Expand investigation only when the task needs it; concise, point-wise answers.
-- Use subagents only for genuinely parallel investigation.
-- Never trade away understanding or safety to save tokens.
-- Long-form human docs may exist elsewhere (earlier `CODEBASE_GUIDE.txt` / `DEVELOPER_GUIDELINES.txt` were written for the previous `YP-WEB` copy — **not present in this folder**).
+- Reuse these docs; don't re-scan the project or repeat completed analysis.
+- Skip `node_modules`, `.next`, lock files, `src/data/*.json` (schools list 617 KB), assets, and the stray copy in `src/components/jobs/` (only `JobListing.tsx`, `JobDetails.tsx`, `JobCoverImage.tsx` there are real).
+- Expand investigation only when the task needs it; subagents only for genuinely parallel work.
 
-## 20. Pending Investigation and Technical Debt
+## 12. Mandatory Documentation Maintenance Before Ending Every Session
 
-- **Not verified:** backend DB/schema/permissions; refresh-token rotation/reuse detection; Stripe webhook existence; whether users can upload HTML/SVG to `yp-storage`; deployment target/CI; who links `/help-and-support` (likely mobile app); type-check status (tsc timed out).
-- **Debt:** no error boundaries; 740 lint problems (`any`); giant components; Server Actions for reads; dead code (`app/hooks/useBooking.ts`, `app/actions/terms.ts`, `fetchMyReports*`, Resource{CoverBanner,VideoPlayer,DocumentViewer,AudioPlayer,Body}, `api/ai/chat*`, `api/auth/{signup,social-login}`, `api/ip-country`); unused packages (§2); stray project copy in `src/components/jobs/` (+ `tsconfig` `**/*.ts` includes it); empty `Footer.tsx`; stale comments referencing `src/lib/axios.ts`, `src/middleware.ts`, `REQUIREMENTS.md`; `.env.example` drift; npm audit findings; badge hooks for hidden messages/connections still call the backend; TODOs at `src/app/actions/feed.ts:154`, `src/services/feeds.services.ts:97`, `src/components/connections/ConnectionList.tsx:938`.
+This is the closing counterpart of §0 (start of session). General doc rules are in §10 — this section is the checklist to run **before ending any task or session**.
+
+> **RULE 0 (highest priority): "Documentation review and updates are mandatory after every task. Never wait for the user to ask for documentation updates."**
+>
+> - Applies to **every** task: bug fixes, UI improvements, new features, refactoring, testing, deployment and configuration changes — however small.
+> - **Start of every task:** read all three files — `CLAUDE.md`, `PROJECT_ARCHITECTURE.md`, `PROJECT_PROGRESS.md` (see §0).
+> - **End of every task:** review all three and update only those that need meaningful changes (items 1–8 below), then give the report in item 8 — without being asked.
+
+1. **Review** `CLAUDE.md`, `PROJECT_ARCHITECTURE.md` and `PROJECT_PROGRESS.md` against the work just done.
+2. **`PROJECT_PROGRESS.md`** — update whenever significant work was completed: completed tasks, ongoing work, pending tasks, bug fixes, modified files, important technical decisions (with dates and status words: Verified by user / Done in code / Pending / Awaiting decision).
+3. **`PROJECT_ARCHITECTURE.md`** — update whenever the architecture changed: new components, routes, APIs / endpoints, database or data-shape changes, dependencies, workflows. Refresh its "Verified … on" date.
+4. **`CLAUDE.md`** — update whenever project-wide instructions, coding standards, development commands, environment notes or workflows changed.
+5. **No unnecessary edits** — if nothing meaningful changed for a file, leave it untouched.
+6. **Preserve useful information** — don't remove historical details without a valid reason (move resolved items to a resolved/history list instead of deleting).
+7. **Verify before writing** — check every documented fact against the actual codebase; never record incomplete or untested work as completed.
+8. **Report explicitly** at the end of the session:
+   - which documentation files were updated;
+   - what information was added or changed in each;
+   - which documentation updates were unnecessary (and why).
