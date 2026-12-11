@@ -669,7 +669,7 @@ export default function RecomendedJob ({
         >
           <span className='inline-flex items-center gap-2'>
             Recommended Jobs
-            {/* <RecommendedInfoTooltip /> */}
+            <RecommendedInfoTooltip />
           </span>
           {!isDesktop && (
             <ChevronDown

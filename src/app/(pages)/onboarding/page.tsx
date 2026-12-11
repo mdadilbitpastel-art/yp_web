@@ -375,6 +375,14 @@ export default function StepperForm() {
           valid: false,
           message: "First name must be at least 2 characters",
         };
+      // Same 20-char cap as the Sign Up name fields. The input's maxLength
+      // stops typing past 20; this catches a longer name prefilled from the
+      // session / social login.
+      if (formData.firstName.trim().length > 20)
+        return {
+          valid: false,
+          message: "First name must be at most 20 characters",
+        };
       if (!/^[A-Za-z]+( [A-Za-z]+)*$/.test(formData.firstName.trim()))
         return {
           valid: false,
@@ -386,6 +394,14 @@ export default function StepperForm() {
         return {
           valid: false,
           message: "Last name must be at least 2 characters",
+        };
+      // Same 20-char cap as the Sign Up name fields. The input's maxLength
+      // stops typing past 20; this catches a longer name prefilled from the
+      // session / social login.
+      if (formData.lastName.trim().length > 20)
+        return {
+          valid: false,
+          message: "Last name must be at most 20 characters",
         };
       if (!/^[A-Za-z]+( [A-Za-z]+)*$/.test(formData.lastName.trim()))
         return { valid: false, message: "Last name must contain only letters and spaces" };
@@ -1413,6 +1429,7 @@ export default function StepperForm() {
                     <input
                       type="text"
                       name="firstName"
+                      maxLength={20}
                       value={formData.firstName}
                       onChange={handleInputChange}
                       readOnly={isNameLocked}
@@ -1425,6 +1442,7 @@ export default function StepperForm() {
                     <input
                       type="text"
                       name="lastName"
+                      maxLength={20}
                       value={formData.lastName}
                       readOnly={isNameLocked}
                       onChange={handleInputChange}

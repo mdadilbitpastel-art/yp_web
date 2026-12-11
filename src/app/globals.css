@@ -2034,6 +2034,21 @@ select {
   color: #888888 !important;
 }
 
+/* Onboarding only, light theme: a chosen option (Gender, Start/End Year) shows
+   in the dark input text colour; the placeholder keeps #888888 above. The
+   Dropdown marks the chosen label with `text-white`, the placeholder with
+   `text-[#A0AEC0]`. */
+:root:not(.dark) .onboarding-card .custom-select-btn span.text-white {
+  color: #040F1F !important;
+}
+
+/* Onboarding only, light theme: phone country-code arrow in the input text
+   colour (was the #888888 PhoneInput colour at 70% opacity). */
+:root:not(.dark) .onboarding-card .PhoneInput .PhoneInputCountrySelectArrow {
+  color: #040F1F;
+  opacity: 1;
+}
+
 /* Dropdown chevron hover — dark theme */
 .custom-select-btn:hover svg,
 .custom-select-btn.group:hover svg {
