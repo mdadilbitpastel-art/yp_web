@@ -189,6 +189,8 @@ export default function SkillsCard({ skills, dob, onSkillsUpdated }: Props) {
           className="custom-onboarding-tooltip !text-white [&_*]:!text-white"
           content={
             <div>
+              {/* Bold heading — matches the Top skills tooltip in onboarding. */}
+              <p className="text-sm font-semibold mb-1">Top skills</p>
               <p className="text-sm">
                 Add up to 10 of your strongest skills. Search to pick from the list, or type your own to add a custom skill. <br />
                 We use this to recommend relevant jobs, events and employers.

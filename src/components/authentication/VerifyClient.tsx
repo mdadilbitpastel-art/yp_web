@@ -5,7 +5,9 @@ import AuthCard from "./AuthCard";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "react-toastify";
 import { resendOtp } from "@/services/auth.services";
-import { readCallbackUrl } from "@/lib/callbackUrl";
+import { appendCallbackUrl, readCallbackUrl } from "@/lib/callbackUrl";
+import { useTheme } from "@/context/ThemeContext";
+import { ArrowLeft } from "lucide-react";
 
 interface OtpVerificationProps {
   contact?: string; // Email or phone number that OTP was sent to
@@ -21,6 +23,8 @@ export default function OtpVerificationPage({
 
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { resolvedTheme } = useTheme();
+  const isLight = resolvedTheme === "light";
 
   const qEmail = searchParams.get("email");
   const qPhone = searchParams.get("phone");
@@ -296,11 +300,16 @@ export default function OtpVerificationPage({
     }
   };
 
+  // Back arrow: return to the screen that sent the code. Login and Sign up
+  // both `router.replace` here, so browser history can't be used — the entry
+  // point is read from `purpose` (SIGNUP = Sign up, anything else = Login).
+  // The /auth page opens the matching tab from `?tab=`; callbackUrl is kept.
+  const backToSignup = purpose === "SIGNUP";
   const handleBack = () => {
-    // Navigate back to login page
-    // console.log("Navigating back to login");
-    alert("Going back to login page...");
-    router.push("/auth/login");
+    const params = new URLSearchParams();
+    params.set("tab", backToSignup ? "signup" : "login");
+    appendCallbackUrl(params, readCallbackUrl(searchParams));
+    router.push(`/auth?${params.toString()}`);
   };
 
   const otpValue = otp.join("");
@@ -316,6 +325,18 @@ export default function OtpVerificationPage({
             handleVerifyOtp();
           }}
         >
+        {/* Top-left of the card (.content-signup-card is position: relative) */}
+        <button
+          type="button"
+          onClick={handleBack}
+          disabled={loading}
+          aria-label={backToSignup ? "Back to Sign up" : "Back to Login"}
+          title={backToSignup ? "Back to Sign up" : "Back to Login"}
+          className="absolute top-3 left-3 sm:top-5 sm:left-5 z-10 flex items-center justify-center w-10 h-10 rounded-full cursor-pointer transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356FEE] disabled:opacity-40 disabled:cursor-not-allowed"
+          style={{ color: isLight ? "#040F1F" : "#FFFFFF" }}
+        >
+          <ArrowLeft size={22} strokeWidth={2.25} aria-hidden="true" />
+        </button>
         <div className="form-title-area">
           <h1 className="form-title">
             <span className="title-large">YOUNG</span>
