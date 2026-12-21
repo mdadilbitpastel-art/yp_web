@@ -1,0 +1,559 @@
+/* ============================================================
+   Onboarding stepper — mobile-app look, PHONES ONLY (<=767px)
+   ------------------------------------------------------------
+   Imported only by src/app/(pages)/onboarding/page.tsx. Tablet and
+   desktop (>=768px) keep the existing design: apart from the two
+   show/hide helpers below, every rule is inside max-width:767px and
+   scoped to the onboarding card, so no other page is affected.
+
+   Colours are the app's theme tokens (YP-APP constants/theme/colors.ts):
+   light = lightColors, dark = darkColors. Sizes/spacing follow the
+   app's styles and the reference screenshots.
+
+   The phone number field is intentionally NOT restyled (keeps the
+   shared PhoneInput styles), except its height matching the other
+   48px fields.
+   ============================================================ */
+
+/* Phone field, all widths: flag + arrow, then "+44", a divider, then the
+   number input (PhoneInputWithIP `separateCallingCode`). The flag block is
+   absolutely positioned at the field's 20px left padding and is ~32px wide,
+   so the code starts after it. */
+.onboarding-card .PhoneInput--separate-code .PhoneInputCallingCode {
+  flex-shrink: 0;
+  align-self: center;
+  margin-left: 42px;
+  font-weight: 600;
+  color: #040f1f;
+}
+
+.dark .onboarding-card .PhoneInput--separate-code .PhoneInputCallingCode {
+  color: #ffffff;
+}
+
+.onboarding-card .PhoneInput--separate-code .PhoneInputCodeDivider {
+  flex-shrink: 0;
+  align-self: center;
+  width: 1px;
+  height: 22px;
+  margin: 0 12px;
+  background: rgba(160, 174, 192, 0.5);
+}
+
+.dark .onboarding-card .PhoneInput--separate-code .PhoneInputCodeDivider {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.onboarding-card .PhoneInput--separate-code .PhoneInputInput {
+  min-width: 0;
+  padding-left: 0 !important;
+}
+
+/* Tablet/desktop: Top skills (i) icon in the same colour as the
+   "Top skills*" label (label: text-white/90 dark, #040F1F light via
+   globals.css), also on hover. Mobile has its own rule below. */
+@media screen and (min-width: 768px) {
+  .dark .onboarding-card .form-onbording .info-button,
+  .dark .onboarding-card .form-onbording .info-button:hover {
+    color: rgb(255 255 255 / 0.9) !important;
+  }
+
+  :root:not(.dark) .onboarding-card .form-onbording .info-button,
+  :root:not(.dark) .onboarding-card .form-onbording .info-button:hover {
+    color: #040f1f !important;
+  }
+}
+
+/* All widths, light theme: "N skill(s) selected" (Tailwind text-green-500)
+   is too faint on the white/light card -> darker green (~5:1 on white).
+   Dark theme keeps the original green. */
+:root:not(.dark) .onboarding-card .form-onbording p.text-green-500 {
+  color: #15803d;
+}
+
+/* Show/hide helpers: the page renders both the desktop and the mobile
+   variant of a few parts (logo, pills, headings, Back button, upload
+   icon/label). */
+@media screen and (min-width: 768px) {
+  .onboarding-card .onb-mobile-only {
+    display: none !important;
+  }
+}
+
+@media screen and (max-width: 767px) {
+  .onboarding-card .onb-desktop-only {
+    display: none !important;
+  }
+
+  .content-signup-card.onboarding-card {
+    /* light theme (app lightColors) */
+    --onb-text: #040f1f;
+    --onb-text-secondary: #888888;
+    --onb-text-tertiary: #aaaaaa;
+    --onb-placeholder: rgba(4, 15, 31, 0.4);
+    --onb-field-bg: #f4f6ff;
+    --onb-field-border: rgba(53, 111, 238, 0.06);
+    --onb-tint-medium: rgba(53, 111, 238, 0.08);
+    --onb-header-bg: linear-gradient(to bottom right, #5433ff, #20bcff);
+    --onb-track: rgba(255, 255, 255, 0.45);
+    --onb-fill: linear-gradient(90deg, #ffffff, #a5fecb);
+    --onb-fill-glow: 0 0 8px rgba(255, 255, 255, 0.8);
+
+    /* Full-width screen like the app: no card frame. */
+    width: 100%;
+    border-radius: 0;
+    backdrop-filter: none;
+  }
+
+  .dark .content-signup-card.onboarding-card {
+    /* dark theme (app darkColors) */
+    --onb-text: #ffffff;
+    --onb-text-secondary: #b8c9d9;
+    --onb-text-tertiary: #6b8296;
+    --onb-placeholder: #6b8296;
+    --onb-field-bg: rgba(255, 255, 255, 0.06);
+    --onb-field-border: rgba(160, 174, 192, 0.3);
+    --onb-tint-medium: rgba(255, 255, 255, 0.12);
+    --onb-header-bg: linear-gradient(to bottom right, #0a3d5c, #1a1f3a, #2d1b4e);
+    --onb-track: rgba(255, 255, 255, 0.18);
+    --onb-fill: linear-gradient(90deg, #5433ff, #20bcff);
+    --onb-fill-glow: 0 0 8px rgba(84, 51, 255, 0.6);
+  }
+
+  .bg-gradient-custom:has(> .content-signup-card.onboarding-card) {
+    padding: 0;
+    align-items: flex-start;
+  }
+
+  .content-signup-card.onboarding-card:before {
+    display: none;
+  }
+
+  /* The gradient header runs edge to edge; the body gets 20px side padding. */
+  .content-signup-card.onboarding-card .form-card {
+    padding: 0;
+  }
+
+  /* Site header bar (onboarding only): ONE background shared with the
+     gradient header box below it. The header is transparent and the box's
+     gradient (::before below) reaches up behind it, so there is no seam.
+     `:has(.onboarding-card)` limits this to the onboarding page (the /auth
+     pages share .auth-page-shell) and beats the .auth-page-shell header
+     gradient in globals.css. */
+  .auth-page-shell:has(.onboarding-card) > header,
+  .dark .auth-page-shell:has(.onboarding-card) > header {
+    background: transparent;
+    /* Very thin full-width line separating the header from the box. */
+    border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+  }
+
+  /* Once scrolled (Header adds .yp-header-scrolled) the box has moved away
+     and the form would show through the sticky header, so the header gets
+     the same gradient itself. */
+  .auth-page-shell:has(.onboarding-card) > header.yp-header-scrolled {
+    background: linear-gradient(to bottom right, #5433ff, #20bcff);
+  }
+
+  .dark .auth-page-shell:has(.onboarding-card) > header.yp-header-scrolled {
+    background: linear-gradient(to bottom right, #0a3d5c, #1a1f3a, #2d1b4e);
+  }
+
+  /* ---------- Gradient header ---------- */
+
+  .content-signup-card.onboarding-card .onb-app-header {
+    position: relative;
+    z-index: 2;
+    border-radius: 0 0 24px 24px;
+    padding: 24px 20px 20px;
+    color: #ffffff;
+  }
+
+  /* The box's gradient, extended 90px upward behind the transparent site
+     header (~74px tall) so header + box share one background. Painted under
+     the box content (z-index -1 inside the box's stacking context). */
+  .content-signup-card.onboarding-card .onb-app-header::before {
+    content: "";
+    position: absolute;
+    inset: -90px 0 0 0;
+    z-index: -1;
+    background: var(--onb-header-bg);
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .content-signup-card.onboarding-card .onb-app-header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 10px;
+  }
+
+  .content-signup-card.onboarding-card .onb-app-back {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #ffffff;
+    cursor: pointer;
+  }
+
+  .content-signup-card.onboarding-card button.onb-app-back:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.8);
+    border-radius: 9999px;
+  }
+
+  .content-signup-card.onboarding-card .onb-app-title {
+    flex: 1;
+    margin: 0;
+    text-align: center;
+    font-family: var(--font-dm-sans);
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 24px;
+    color: #ffffff;
+  }
+
+  /* Step pills: white glass on the gradient in both themes. */
+  .content-signup-card.onboarding-card .onb-app-tabs {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 15px;
+  }
+
+  .content-signup-card.onboarding-card .onb-app-tab {
+    padding: 6px 20px;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    background: rgba(255, 255, 255, 0.15);
+    font-family: var(--font-plus-jakarta);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 18px;
+    white-space: nowrap;
+    color: rgba(255, 255, 255, 0.7);
+  }
+
+  .content-signup-card.onboarding-card .onb-app-tab.is-active {
+    background: rgba(255, 255, 255, 0.3);
+    border-color: rgba(255, 255, 255, 0.5);
+    color: #ffffff;
+  }
+
+  /* Progress: 6px track in a 32px row. The flame / burst are placed with an
+     inline `top: 0%`, so they are moved to the track's centre (13 + 3px). */
+  /* Padding, not the track's margin: a top margin would collapse out of
+     this wrapper and the flame (top: 16px) would sit below the bar. */
+  .content-signup-card.onboarding-card .onb-app-progress {
+    padding-top: 13px;
+  }
+
+  .content-signup-card.onboarding-card .onb-app-progress .progress-bar-track {
+    height: 6px;
+    margin: 0 0 13px;
+    border-radius: 6px;
+    background: var(--onb-track);
+  }
+
+  .content-signup-card.onboarding-card .onb-app-progress .bar-bg-progress {
+    height: 6px;
+    border-radius: 6px;
+    background: var(--onb-fill);
+    box-shadow: var(--onb-fill-glow);
+  }
+
+  .content-signup-card.onboarding-card .onb-app-progress .onboarding-progress-flame,
+  .content-signup-card.onboarding-card .onb-app-progress .onboarding-progress-burst {
+    top: 16px !important;
+  }
+
+  .content-signup-card.onboarding-card .onb-app-progress-text {
+    margin: 0;
+    text-align: right;
+    font-family: var(--font-dm-sans);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 17px;
+    letter-spacing: 0.5px;
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  /* ---------- Body ---------- */
+
+  .content-signup-card.onboarding-card .onb-app-body {
+    position: relative;
+    z-index: 1;
+    padding: 0 20px 28px;
+  }
+
+  /* Subtitle ("Make a Young Pro profile…"). */
+  .content-signup-card.onboarding-card .form-onbording .form-details-text {
+    margin-top: 44px;
+    font-family: var(--font-dm-sans);
+    font-size: 16px;
+    font-weight: 300;
+    line-height: 20px;
+    text-align: center;
+    color: var(--onb-text);
+  }
+
+  /* Profile Photo step sits lower, like the app (pt-50 on that step). */
+  .content-signup-card.onboarding-card .onb-photo-step {
+    margin-top: 0;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .onb-photo-step .form-details-text {
+    margin-top: 94px;
+  }
+
+  /* Field column: full body width, 16px between fields. (The Save row also
+     carries `form-area`; it is excluded and styled below.) */
+  .content-signup-card.onboarding-card .form-onbording .form-area:not(.onboarding-nav) {
+    width: 100%;
+    max-width: none;
+    margin-top: 20px !important;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .form-area:not(.onboarding-nav) > *,
+  .content-signup-card.onboarding-card .form-onbording .form-area .form-input-custom {
+    margin: 0 !important;
+  }
+
+  /* Side-by-side pairs (names, DOB/Gender, years) stay two columns, like
+     the app (globals.css stacks them below 768px). */
+  .content-signup-card.onboarding-card .form-onbording .grid-cols-2 {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 10px;
+    row-gap: 16px;
+  }
+
+  /* ---------- Fields (phone field excluded on purpose) ---------- */
+
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom input:not(.multi-select-search-input):not(.PhoneInputInput),
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom .custom-select-btn,
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom textarea,
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom .multi-dropdown {
+    background: var(--onb-field-bg);
+    border: 1px solid var(--onb-field-border);
+    color: var(--onb-text);
+    font-family: var(--font-dm-sans);
+    font-size: 16px;
+    font-weight: 400;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom input:not(.multi-select-search-input):not(.PhoneInputInput),
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom .custom-select-btn,
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom .multi-dropdown {
+    height: 48px;
+    min-height: 48px;
+    border-radius: 84px;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom input:not(.multi-select-search-input):not(.PhoneInputInput) {
+    padding-left: 20px;
+  }
+
+  /* Phone: only the height, so it lines up with the other 48px fields. */
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom .PhoneInput .PhoneInputInput {
+    height: 46px;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom .custom-select-btn {
+    padding: 0 16px 0 20px;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom .multi-dropdown {
+    padding: 6px 16px 6px 20px;
+    height: auto;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom textarea {
+    border-radius: 24px;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom input:not(.PhoneInputInput)::placeholder,
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom textarea::placeholder {
+    color: var(--onb-placeholder);
+    font-weight: 400;
+  }
+
+  /* Placeholder / chosen text inside the select-like fields. */
+  .content-signup-card.onboarding-card .form-onbording .custom-select-btn span.text-\[\#A0AEC0\],
+  .content-signup-card.onboarding-card .form-onbording .multi-dropdown span.text-\[\#a0aec0\] {
+    color: var(--onb-placeholder) !important;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .custom-select-btn span.text-white {
+    color: var(--onb-text) !important;
+  }
+
+  /* Chevrons / info icons: app text.secondary, 20px. */
+  .content-signup-card.onboarding-card .form-onbording .custom-select-btn svg,
+  .content-signup-card.onboarding-card .form-onbording .multi-dropdown > svg,
+  .content-signup-card.onboarding-card .form-onbording .autocomplete-arrow-btn,
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom .absolute.right-3 {
+    color: var(--onb-text-secondary) !important;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .autocomplete-arrow-btn.right-3 svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* Clear button → the app's grey filled close-circle. */
+  .content-signup-card.onboarding-card .form-onbording .autocomplete-arrow-btn.right-10 {
+    width: 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: var(--onb-text-secondary);
+    color: var(--onb-field-bg) !important;
+    right: 44px;
+  }
+
+  .dark .content-signup-card.onboarding-card .form-onbording .autocomplete-arrow-btn.right-10 {
+    color: #040f1f !important;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .autocomplete-arrow-btn.right-10 svg {
+    width: 13px;
+    height: 13px;
+    stroke-width: 3;
+  }
+
+  /* "Top skills*" label. */
+  .content-signup-card.onboarding-card .form-onbording .form-area label {
+    font-family: var(--font-dm-sans);
+    font-size: 16px;
+    font-weight: 400;
+    color: var(--onb-text) !important;
+  }
+
+  /* Top skills (i) icon: same colour as the "Top skills*" label (also on
+     hover, which otherwise turns it white via hover:text-white). */
+  .content-signup-card.onboarding-card .form-onbording .info-button,
+  .content-signup-card.onboarding-card .form-onbording .info-button:hover {
+    color: var(--onb-text) !important;
+  }
+
+  /* ---------- Profile photo box ---------- */
+
+  .content-signup-card.onboarding-card .form-onbording .custom-input-box-field {
+    width: 230px;
+    height: 230px;
+    margin: 20px auto 15px;
+    border-radius: 24px;
+    border: 2px dashed var(--onb-tint-medium);
+    background: var(--onb-field-bg);
+  }
+
+  .content-signup-card.onboarding-card .onb-app-upload-icon {
+    color: var(--onb-text);
+  }
+
+  .content-signup-card.onboarding-card button.onb-app-upload-text,
+  .content-signup-card.onboarding-card button.onb-app-upload-text:hover {
+    margin-top: 4px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font-family: var(--font-dm-sans);
+    font-size: 16px;
+    font-weight: 400;
+    color: var(--onb-text);
+    cursor: pointer;
+  }
+
+  /* ---------- Save & Continue ---------- */
+
+  .content-signup-card.onboarding-card .form-onbording .onboarding-nav {
+    width: 100%;
+    max-width: none;
+    margin-top: 0;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .onboarding-nav .btn-gradient {
+    height: 45px;
+    margin-top: 20px;
+    border-radius: 28px;
+    background: linear-gradient(90deg, #5433ff, #20bcff);
+    font-family: var(--font-plus-jakarta);
+    /* !important: globals.css shrinks it (clamp) via
+       `:root:not(.dark) .onboarding-nav:has(> button.btn-gradient)`, which
+       still matches while the desktop-only Back button is hidden. */
+    font-size: 18px !important;
+    font-weight: 600;
+    white-space: nowrap;
+    color: #ffffff !important;
+    opacity: 1;
+  }
+
+  /* Not valid yet → the app's grey button with dimmed text (both themes). */
+  .content-signup-card.onboarding-card .form-onbording .onboarding-nav .btn-gradient:disabled {
+    background: linear-gradient(90deg, #494b5b, #50546a);
+    color: var(--onb-text-tertiary) !important;
+  }
+}
+
+/* Minimum width: below 320px (smallest phone) the onboarding page no longer
+   squeezes - header, top box and form keep their 320px layout and the page
+   scrolls sideways instead. Body has `overflow-x: hidden` (inline style in
+   app/layout.tsx + globals.css), which would clip the extra width, so it is
+   re-enabled here, onboarding page only and only under 320px. */
+@media screen and (max-width: 319px) {
+  .auth-page-shell:has(.onboarding-card) {
+    min-width: 320px;
+  }
+
+  body:has(.onboarding-card) {
+    overflow-x: auto !important;
+  }
+}
+
+/* Keep the three pills on one row on small phones. */
+@media screen and (max-width: 380px) {
+  .content-signup-card.onboarding-card .onb-app-tab {
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+
+  /* Half-width selects (Start/End Year, Gender): keep the label on one line. */
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom .custom-select-btn {
+    padding: 0 12px 0 16px;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .custom-select-btn span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media screen and (max-width: 330px) {
+  .content-signup-card.onboarding-card .onb-app-header {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .content-signup-card.onboarding-card .onb-app-tabs {
+    gap: 6px;
+  }
+
+  .content-signup-card.onboarding-card .onb-app-tab {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+}
