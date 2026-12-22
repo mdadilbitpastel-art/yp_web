@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { toast } from 'react-toastify'
+import { NO_INTERNET_MESSAGE } from '@/lib/networkError'
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(''),
@@ -17,7 +19,12 @@ const field = (placeholder: string) =>
 // jsdom normalises #ef4444 to rgb().
 const RED = 'rgb(239, 68, 68)'
 
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  vi.mocked(toast.error).mockClear()
+})
 
 describe('SignUp — red border on invalid fields (Issue 8)', () => {
   it('no field is marked invalid before submit', () => {
@@ -72,5 +79,67 @@ describe('SignUp — red border on invalid fields (Issue 8)', () => {
     expect(screen.getByText('Passwords do not match')).toBeTruthy()
     expect(field('Confirm Password').style.borderColor).toBe(RED)
     expect(field('Password').style.borderColor).toBe('')
+  })
+})
+
+describe('SignUp — offline submit (Issue 3)', () => {
+  const VALUES: Record<string, [string, string]> = {
+    'First Name': ['firstName', 'Ann'],
+    'Last Name': ['lastName', 'Lee'],
+    Email: ['email', 'ann.lee@example.com'],
+    Password: ['password', 'Valid#Pass1'],
+    'Confirm Password': ['confirmPassword', 'Valid#Pass1'],
+  }
+  const fillForm = () => {
+    for (const [placeholder, [name, value]] of Object.entries(VALUES)) {
+      fireEvent.change(field(placeholder), { target: { name, value } })
+    }
+  }
+  const expectFormIntact = () => {
+    for (const [placeholder, [, value]] of Object.entries(VALUES)) {
+      expect(field(placeholder).value, placeholder).toBe(value)
+    }
+  }
+
+  it('browser offline: shows the no-internet message, sends nothing, keeps the form', () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    render(<SignupPage />)
+    fillForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith(NO_INTERNET_MESSAGE)
+    expect(toast.error).not.toHaveBeenCalledWith('Failed to fetch')
+    expectFormIntact()
+  })
+
+  it('fetch fails with "Failed to fetch": shows the no-internet message, keeps the form', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<SignupPage />)
+    fillForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(NO_INTERNET_MESSAGE))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expectFormIntact()
+    // Button is usable again for a retry once the request has failed.
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Sign up' }) as HTMLButtonElement).disabled).toBe(false),
+    )
+  })
+
+  it('other errors keep their own message', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Something else')))
+    render(<SignupPage />)
+    fillForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Something else'))
+    expect(toast.error).not.toHaveBeenCalledWith(NO_INTERNET_MESSAGE)
   })
 })

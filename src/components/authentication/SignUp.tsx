@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 import { Eye, EyeOff, Info, User, LockKeyhole, Mail } from "lucide-react";
 import Tooltip from "../commonUI/ToolTip";
 import { readCallbackUrl, appendCallbackUrl } from "@/lib/callbackUrl";
+import { isBrowserOffline, isNetworkError, NO_INTERNET_MESSAGE } from "@/lib/networkError";
 
 // Red border for a field with a validation error. Inline style on purpose:
 // the global `.form-input-custom input` border rule (globals.css, plus its
@@ -259,6 +260,15 @@ export default function SignupPage() {
   const handleSubmit = async () => {
     if (!validateForm()) return;
 
+    // Offline: skip the request and say so clearly. Form state is untouched,
+    // so everything the user typed stays in the fields. (On localhost the BFF
+    // route is still reachable offline, so this check is needed on top of the
+    // catch below.)
+    if (isBrowserOffline()) {
+      toast.error(NO_INTERNET_MESSAGE);
+      return;
+    }
+
     // console.log("Form data validated, submitting...", formData);
 
     setIsLoading(true);
@@ -333,7 +343,13 @@ export default function SignupPage() {
       // }));
     } catch (err: any) {
       console.error("Signup error:", err);
-      toast.error(err?.message || "An unexpected error occurred.");
+      // Network failure (e.g. connection dropped mid-request): show a clear
+      // message instead of the browser's raw "Failed to fetch".
+      toast.error(
+        isNetworkError(err)
+          ? NO_INTERNET_MESSAGE
+          : err?.message || "An unexpected error occurred.",
+      );
       // setErrors((prev) => ({
       //   ...prev,
       //   contact: err?.message || "Unexpected error",

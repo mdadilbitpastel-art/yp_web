@@ -190,5 +190,5 @@ npm test           # vitest run (fails under WSL — win32 bindings only)
 
 ## 14. Testing Setup
 
-- 11 vitest files: `src/lib/{clientMeta,onboardingDraft,sanitizeHtml,userSession}.test.ts`, `src/helpers/groupComments.test.ts`, `src/components/profile/cv/pdfFormatter.test.ts`, `src/components/authentication/{useAuthTab.test.ts,SignUp.test.tsx,Login.test.tsx}`, `src/app/api/auth/login/route.test.ts`, `src/proxy.test.ts` (jsdom via `// @vitest-environment jsdom`). `vitest.config.mts` (added 2026-12-18) only maps the `@/*` alias to `src/*`; everything else is vitest defaults. No e2e tests.
+- 12 vitest files: `src/lib/{clientMeta,networkError,onboardingDraft,sanitizeHtml,userSession}.test.ts`, `src/helpers/groupComments.test.ts`, `src/components/profile/cv/pdfFormatter.test.ts`, `src/components/authentication/{useAuthTab.test.ts,SignUp.test.tsx,Login.test.tsx}`, `src/app/api/auth/login/route.test.ts`, `src/proxy.test.ts` (jsdom via `// @vitest-environment jsdom`). `vitest.config.mts` (added 2026-12-18) only maps the `@/*` alias to `src/*`; everything else is vitest defaults. No e2e tests.
 - Zero automated coverage for: auth/refresh, proxy redirects, payment/booking, onboarding, apply gate, file proxies, all UI.
