@@ -7,6 +7,7 @@ import { Eye, EyeOff, Info, User, LockKeyhole, Mail } from "lucide-react";
 import Tooltip from "../commonUI/ToolTip";
 import { readCallbackUrl, appendCallbackUrl } from "@/lib/callbackUrl";
 import { isBrowserOffline, isNetworkError, NO_INTERNET_MESSAGE } from "@/lib/networkError";
+import { isValidSignupEmail } from "@/lib/signupEmail";
 
 const PASSWORD_MISMATCH_MESSAGE = "Passwords do not match";
 
@@ -104,9 +105,6 @@ export default function SignupPage() {
 
       const domain = rawEmail.split("@")[1] || "";
 
-      const EMAIL_REGEX =
-        /^[a-z0-9]+([._%+-]?[a-z0-9]+)*@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
-
       if (!rawEmail) {
         setErrors((prev) => ({ ...prev, email: "", contact: "" }));
         return;
@@ -120,7 +118,7 @@ export default function SignupPage() {
         return;
       }
 
-      if (!EMAIL_REGEX.test(email)) {
+      if (!isValidSignupEmail(email)) {
         setErrors((prev) => ({
           ...prev,
           email: "Please enter a valid email address",
@@ -179,14 +177,11 @@ export default function SignupPage() {
       const rawEmail = formData.email.trim();
       const email = rawEmail.toLowerCase();
 
-      const EMAIL_REGEX =
-        /^[a-z0-9]+([._%+-]?[a-z0-9]+)*@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
-
       const domain = rawEmail.split("@")[1] || "";
 
       if (/[A-Z]/.test(domain)) {
         newErrors.email = "Email domain must be lowercase";
-      } else if (!EMAIL_REGEX.test(email)) {
+      } else if (!isValidSignupEmail(email)) {
         newErrors.email = "Please enter a valid email address";
       }
     }

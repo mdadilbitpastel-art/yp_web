@@ -1,0 +1,46 @@
+YP-001-SIGNUP | Issue 5: Sign-up Page Freezes While Typing an Invalid Email
+Date: 2026-12-22
+
+1. Cause
+   - The Sign up email check used /^[a-z0-9]+([._%+-]?[a-z0-9]+)*@.../ .
+   - The "?" made the separator optional inside a repeated group, so the regex
+     engine tried every way to split a run of letters before failing
+     (catastrophic backtracking). It ran on every keystroke.
+   - Measured on the old regex (Node): 20 letters 8 ms, 24 = 22 ms,
+     26 = 82 ms, 28 = 369 ms (x4 every 2 letters) -> minutes at ~52 letters.
+
+2. Fix
+   - New src/lib/signupEmail.ts: SIGNUP_EMAIL_REGEX with the separator
+     REQUIRED ([._%+-] instead of [._%+-]?) + isValidSignupEmail().
+     It accepts exactly the same emails, with only one way to match, so it
+     runs in linear time (100 000 chars: 1 ms).
+   - src/components/authentication/SignUp.tsx: the two inline copies of the
+     regex (live check + submit check) now call isValidSignupEmail().
+     Error messages and the lowercase-domain rule are unchanged.
+   - Blast radius: Sign up form only. No shared components, CSS, API changes.
+
+3. Tests
+   - src/lib/signupEmail.test.ts (new, 21 tests): valid/invalid samples,
+     30/52/200/5000 letters without "@" under 50 ms, other long near-miss
+     inputs, and 20 000 random short inputs giving the same answer as the
+     old regex.
+   - SignUp.test.tsx (+3): typing 60 letters one by one stays fast and shows
+     the error; submit with 500 letters is fast; a valid email clears it.
+   - npm test (Windows node): 13 files, 122/122 pass.
+
+4. Other checks
+   - Running dev server (localhost:3000/auth?tab=signup), headless Chrome:
+     typed 200 letters in the Sign up Email field. Median time per key was
+     17-24 ms and did not grow. "Please enter a valid email address" shows,
+     then clears after adding "@example.com".
+   - ESLint: SignUp.tsx has the same 2 errors and 6 warnings as HEAD; the new
+     files are clean.
+   - CRLF kept.
+
+5. NOT TESTED
+   - Manual typing by a person; light theme / mobile (no visual change made).
+   - npm run build / full tsc (too slow on /mnt/e).
+
+6. Suggestion (not done)
+   - Login.tsx and UpdateEmailModal.tsx use different, simpler email regexes
+     that are not affected by this bug.

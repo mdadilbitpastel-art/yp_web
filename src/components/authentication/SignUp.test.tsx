@@ -196,3 +196,39 @@ describe('SignUp — mismatch error clears when passwords match (Issue 6)', () =
     expect(field('Confirm Password').style.borderColor).toBe(RED)
   })
 })
+
+describe('SignUp — typing a long invalid email stays responsive (Issue 5)', () => {
+  it('typing 60 letters without "@" one by one does not freeze', () => {
+    render(<SignupPage />)
+    let value = ''
+    const start = performance.now()
+    for (let i = 0; i < 60; i++) {
+      value += 'a'
+      fireEvent.change(field('Email'), { target: { name: 'email', value } })
+    }
+    const ms = performance.now() - start
+
+    expect(field('Email').value).toBe('a'.repeat(60))
+    expect(screen.getByText('Please enter a valid email address')).toBeTruthy()
+    // Old regex: ~2 minutes at 52 letters. Generous bound for slow CI/jsdom.
+    expect(ms).toBeLessThan(3000)
+  })
+
+  it('submitting a long invalid email shows the error quickly', () => {
+    render(<SignupPage />)
+    fireEvent.change(field('Email'), { target: { name: 'email', value: 'a'.repeat(500) } })
+    const start = performance.now()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+    expect(performance.now() - start).toBeLessThan(1000)
+    expect(screen.getByText('Please enter a valid email address')).toBeTruthy()
+  })
+
+  it('a valid email still clears the error', () => {
+    render(<SignupPage />)
+    fireEvent.change(field('Email'), { target: { name: 'email', value: 'a'.repeat(40) } })
+    expect(screen.getByText('Please enter a valid email address')).toBeTruthy()
+    fireEvent.change(field('Email'), { target: { name: 'email', value: 'ann.lee@example.com' } })
+    expect(screen.queryByText('Please enter a valid email address')).toBeNull()
+    expect(field('Email').getAttribute('aria-invalid')).toBe('false')
+  })
+})
