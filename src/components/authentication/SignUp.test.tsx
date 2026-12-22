@@ -143,3 +143,56 @@ describe('SignUp — offline submit (Issue 3)', () => {
     expect(toast.error).not.toHaveBeenCalledWith(NO_INTERNET_MESSAGE)
   })
 })
+
+describe('SignUp — mismatch error clears when passwords match (Issue 6)', () => {
+  const type = (placeholder: string, name: string, value: string) =>
+    fireEvent.change(field(placeholder), { target: { name, value } })
+  const mismatchShown = () => screen.queryByText('Passwords do not match') !== null
+
+  it('after submit: fixing Password to match clears the error and red border', () => {
+    render(<SignupPage />)
+    type('Password', 'password', 'Wrong#Pass1')
+    type('Confirm Password', 'confirmPassword', 'Valid#Pass1')
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+    expect(mismatchShown()).toBe(true)
+
+    type('Password', 'password', 'Valid#Pass1')
+
+    expect(mismatchShown()).toBe(false)
+    expect(field('Confirm Password').getAttribute('aria-invalid')).toBe('false')
+    expect(field('Confirm Password').style.borderColor).toBe('')
+  })
+
+  it('after submit: editing Password but still different keeps the error', () => {
+    render(<SignupPage />)
+    type('Password', 'password', 'Wrong#Pass1')
+    type('Confirm Password', 'confirmPassword', 'Valid#Pass1')
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+
+    type('Password', 'password', 'Still#Wrong2')
+
+    expect(mismatchShown()).toBe(true)
+    expect(field('Confirm Password').style.borderColor).toBe(RED)
+  })
+
+  it('while typing (no submit): fixing Password to match clears the error', () => {
+    render(<SignupPage />)
+    type('Password', 'password', 'Wrong#Pass1')
+    type('Confirm Password', 'confirmPassword', 'Valid#Pass1')
+    expect(mismatchShown()).toBe(true)
+
+    type('Password', 'password', 'Valid#Pass1')
+
+    expect(mismatchShown()).toBe(false)
+    expect(field('Confirm Password').style.borderColor).toBe('')
+  })
+
+  it('editing Password does not clear the empty Confirm Password error', () => {
+    render(<SignupPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+    type('Password', 'password', 'Valid#Pass1')
+
+    expect(screen.getByText('Please confirm your password')).toBeTruthy()
+    expect(field('Confirm Password').style.borderColor).toBe(RED)
+  })
+})

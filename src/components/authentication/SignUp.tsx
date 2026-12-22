@@ -8,6 +8,8 @@ import Tooltip from "../commonUI/ToolTip";
 import { readCallbackUrl, appendCallbackUrl } from "@/lib/callbackUrl";
 import { isBrowserOffline, isNetworkError, NO_INTERNET_MESSAGE } from "@/lib/networkError";
 
+const PASSWORD_MISMATCH_MESSAGE = "Passwords do not match";
+
 // Red border for a field with a validation error. Inline style on purpose:
 // the global `.form-input-custom input` border rule (globals.css, plus its
 // dark / light variants) outranks the Tailwind `border-red-500` class, so the
@@ -131,10 +133,18 @@ export default function SignupPage() {
       return;
     }
 
-    if (errors[name as keyof FormErrors]) {
+    // A submit-time "Passwords do not match" error would otherwise stay until
+    // Confirm Password is edited. Drop it when Password changes and let the
+    // live `passwordsMismatch` check decide (it still shows if they differ).
+    const clearStaleMismatch =
+      name === "password" &&
+      errors.confirmPassword === PASSWORD_MISMATCH_MESSAGE;
+
+    if (errors[name as keyof FormErrors] || clearStaleMismatch) {
       setErrors((prev) => ({
         ...prev,
         [name]: "",
+        ...(clearStaleMismatch ? { confirmPassword: "" } : {}),
       }));
     }
   };
@@ -234,7 +244,7 @@ export default function SignupPage() {
     if (!formData.confirmPassword.trim()) {
       newErrors.confirmPassword = "Please confirm your password";
     } else if (formData.password !== formData.confirmPassword) {
-      newErrors.confirmPassword = "Passwords do not match";
+      newErrors.confirmPassword = PASSWORD_MISMATCH_MESSAGE;
     }
 
     // Either email or phone required
@@ -633,7 +643,7 @@ export default function SignupPage() {
               {errors.confirmPassword}
             </p>
           ) : passwordsMismatch ? (
-            <p className="text-red-500 text-sm mt-1">Passwords do not match</p>
+            <p className="text-red-500 text-sm mt-1">{PASSWORD_MISMATCH_MESSAGE}</p>
           ) : null}
 
         </div>
