@@ -1,6 +1,6 @@
 # YP-Web — Project Architecture
 
-> Verified against the code on **2026-12-10** (§9 password login + tests section §14 re-checked 2026-12-21; §9 /auth/verify proxy rule 2026-12-23) (branch `main`, HEAD `88f9a94`; Next.js 16.3.1; 330 TS/TSX files, ~70.5k lines excluding the stray copy in `src/components/jobs/`).
+> Verified against the code on **2026-12-10** (§9 password login + tests section §14 re-checked 2026-12-21; §9 /auth/verify proxy rule 2026-12-23; §10.6 onboarding gate 2026-12-23) (branch `main`, HEAD `88f9a94`; Next.js 16.3.1; 330 TS/TSX files, ~70.5k lines excluding the stray copy in `src/components/jobs/`).
 > Tags: **[Not verified]** = could not be confirmed from this repo. Rules and workflow live in `CLAUDE.md`; status and bugs live in `PROJECT_PROGRESS.md`.
 
 ---
@@ -154,7 +154,7 @@ Junk / special: `src/components/jobs/` contains a stray full project copy (packa
 3. **AI summary (Profile → Profile Summary → Get Started):** questions (`/api/mobile/questions`) → if a CV is uploaded, "CV detected" choice: **Auto-fill from my CV** (`prefillFromCv`, CV prefill via `/api/cv-extract` → backend `/api/mobile/cv-prefill`; CV answers typed into user bubbles flagged `fromCv` → "FROM YOUR CV" label) or **I'll answer manually** → backend `/api/mobile/generate-summary` → `/api/mobile/add-summary`. 30-day cooldown enforced by backend (429). Draft saved in session storage (`aiSummaryDraft`).
 4. **Apply to job:** `useApplyGate` requires login + AI summary.
 5. **Lists:** filters/tab/scroll persisted with `useListingState` (sessionStorage) so Back restores state.
-6. **Onboarding:** multi-step page with local draft, one-tab guard; `profile_completed` cookie gates the app. On phones (≤767px) a mobile-app look comes from the page-local `onboarding/onboarding-app.css` (scoped to `.onboarding-card`; tablet/desktop keep the original design). While the tab guard, the next-auth session, the cookie session (`useHasSession`) or the user profile is loading, the page shows `OnboardingSkeleton` instead of the form. Email/password users have NO next-auth session (`useSession()` = null) — never treat `session === null` alone as logged out.
+6. **Onboarding:** multi-step page with local draft, one-tab guard; `profile_completed` cookie gates the app (`src/proxy.ts`: a logged-in user without `profile_completed=true` is sent to `/onboarding` from every non-public page — also right after a proxy token refresh, using the refreshed flag). The stepper ends at `GET /api/profile-complete`, which sets the flag ONLY after the backend confirms it (`api.post(EP.profileData)` via `src/lib/api.ts`, 5 s timeout, `profile_completion_status` = 1); otherwise (incl. backend unreachable) → `/onboarding`. After a proxy refresh, the rotated `access` / `refresh` / `profile_completed` are also forwarded on the request, so route handlers see the new token. On phones (≤767px) a mobile-app look comes from the page-local `onboarding/onboarding-app.css` (scoped to `.onboarding-card`; tablet/desktop keep the original design). While the tab guard, the next-auth session, the cookie session (`useHasSession`) or the user profile is loading, the page shows `OnboardingSkeleton` instead of the form. Email/password users have NO next-auth session (`useSession()` = null) — never treat `session === null` alone as logged out.
 
 ## 11. Environment Configuration (names only — never values)
 
@@ -190,5 +190,5 @@ npm test           # vitest run (fails under WSL — win32 bindings only)
 
 ## 14. Testing Setup
 
-- 13 vitest files: `src/lib/{clientMeta,networkError,onboardingDraft,sanitizeHtml,signupEmail,userSession}.test.ts`, `src/helpers/groupComments.test.ts`, `src/components/profile/cv/pdfFormatter.test.ts`, `src/components/authentication/{useAuthTab.test.ts,SignUp.test.tsx,Login.test.tsx}`, `src/app/api/auth/login/route.test.ts`, `src/proxy.test.ts` (jsdom via `// @vitest-environment jsdom`). `vitest.config.mts` (added 2026-12-18) only maps the `@/*` alias to `src/*`; everything else is vitest defaults. No e2e tests.
+- 14 vitest files: `src/lib/{clientMeta,networkError,onboardingDraft,sanitizeHtml,signupEmail,userSession}.test.ts`, `src/helpers/groupComments.test.ts`, `src/components/profile/cv/pdfFormatter.test.ts`, `src/components/authentication/{useAuthTab.test.ts,SignUp.test.tsx,Login.test.tsx}`, `src/app/api/auth/login/route.test.ts`, `src/app/api/profile-complete/route.test.ts`, `src/proxy.test.ts` (jsdom via `// @vitest-environment jsdom`). `vitest.config.mts` (added 2026-12-18) only maps the `@/*` alias to `src/*`; everything else is vitest defaults. No e2e tests.
 - Zero automated coverage for: auth/refresh, proxy redirects, payment/booking, onboarding, apply gate, file proxies, all UI.

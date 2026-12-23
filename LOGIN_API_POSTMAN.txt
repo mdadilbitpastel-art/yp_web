@@ -1,0 +1,92 @@
+LOGIN API - POSTMAN TESTING GUIDE
+=================================
+Source: src/app/api/auth/login/route.ts, src/components/authentication/Login.tsx,
+        src/app/api/auth/verify/route.ts, src/components/authentication/VerifyClient.tsx,
+        src/lib/clientMeta.ts, src/lib/loginOutcome.ts
+Status: taken from the code. NOT TESTED against the backend.
+
+WARNING: the backend is LIVE and shared with the mobile app. Use a test account.
+
+
+1. POSTMAN ENVIRONMENT VARIABLES
+--------------------------------
+1. base_url      = the BACKEND_URL value from your .env (not copied here on purpose)
+2. email         = test account email
+3. password      = test account password
+4. access_token  = leave empty (filled by the script in 2.5)
+5. user_id       = leave empty (filled by the script in 2.5)
+
+
+2. REQUEST: LOGIN (backend, direct)
+-----------------------------------
+1. Method: POST
+2. URL:    {{base_url}}/api/mobile/auth/login
+3. Headers:
+   - Content-Type: application/json
+   - X-Client-Platform: web
+   - X-Client-Version: 0.1.0
+   - X-Device-Id: <any UUID>, e.g. 3f2b8c1e-7a4d-4e9b-9c2a-1d5e6f7a8b9c (optional)
+4. Body (raw, JSON):
+   {
+     "login_type": "system",
+     "identifier": "email",
+     "value": "{{email}}",
+     "password": "{{password}}"
+   }
+   For a phone login: "identifier": "phone" and the phone number in "value".
+5. Scripts -> Post-response (saves the token or the user id):
+   const d = pm.response.json().data || {};
+   if (d.access_token) pm.environment.set("access_token", d.access_token);
+   if (d.user && d.user.id) pm.environment.set("user_id", d.user.id);
+
+
+3. READING THE LOGIN RESPONSE
+-----------------------------
+1. Login finished: data.access_token, data.refresh_token, data.expires_in,
+   data.refresh_expires_in and data.user are present.
+2. Code needed (2FA): no token, data.verification_status = true and
+   data.user.id is set. The code goes to the account's email or phone.
+   Continue with section 4.
+3. Wrong credentials: non-2xx status with a "message".
+4. Suspended account: data.user.is_suspended = true. The web app blocks it
+   (returns 403 "SUSPENDED"), but the backend itself still returns tokens.
+5. Fields in data.user the web app reads: is_suspended, terms_accepted,
+   profile_completion_status, theme_setting.
+
+
+4. REQUEST: VERIFY OTP (only if 2FA was triggered)
+--------------------------------------------------
+1. Method: POST
+2. URL:    {{base_url}}/api/mobile/auth/verify-otp
+3. Headers: same as section 2.3
+4. Body (raw, JSON):
+   {
+     "otp": "123456",
+     "user_id": "{{user_id}}",
+     "purpose": "TWO_FACTOR"
+   }
+5. Add the same Post-response script as section 2.5 to save the token.
+
+
+5. USING THE TOKEN
+------------------
+1. On any protected endpoint add the header:
+   Authorization: Bearer {{access_token}}
+
+
+6. ALTERNATIVE: THROUGH THE NEXT.JS APP (dev server must be running)
+--------------------------------------------------------------------
+1. Method: POST
+2. URL:    http://localhost:3000/api/auth/login
+3. Headers: Content-Type: application/json
+4. Body (raw, JSON):
+   { "email": "{{email}}", "password": "{{password}}" }
+   Send "email" or "phone". If both are given, email is used.
+5. No email or phone: 400 {"status":"FAILED","message":"Email or Phone is required"}
+6. Tokens come back as httpOnly cookies (see Postman's Cookies tab), and the
+   backend's JSON is passed back as the body.
+7. Unlike the direct call, this route also auto-accepts the terms when
+   terms_accepted is false: POST {{base_url}}/api/mobile/user/accept-terms
+   with {"terms_version":"1.0","accepted":true} and the new access token.
+8. The OTP step through the app: POST http://localhost:3000/api/auth/verify
+   with the body from section 4.4.

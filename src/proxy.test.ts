@@ -94,3 +94,95 @@ describe("proxy - /auth/verify", () => {
     expect(target(await visit("/auth/forgot-password", ""))).toBeNull();
   });
 });
+
+// A signed-up account that has NOT finished onboarding: profile_completed is
+// "false" (or absent). These visits bypass the `visit` helper because it always
+// sends profile_completed=true.
+const visitNotOnboarded = (path: string, cookie: string) =>
+  proxy(
+    new NextRequest(`http://localhost${path}`, {
+      headers: { cookie: `profile_completed=false; ${cookie}` },
+    }),
+  );
+const stubRefreshWith = (setCookie: string) =>
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("{}", { headers: { "set-cookie": setCookie } })),
+  );
+
+describe("proxy - onboarding gate (not onboarded)", () => {
+  const GATED = ["/profile/u1", "/home", "/jobs", "/events", "/jobs/123", "/company", "/"];
+
+  it.each(GATED)("live session: %s -> /onboarding", async (path) => {
+    expect(target(await visitNotOnboarded(path, `access=${LIVE}`))).toBe("/onboarding");
+  });
+
+  it("missing profile_completed cookie counts as not onboarded", async () => {
+    const res = await proxy(
+      new NextRequest("http://localhost/profile/u1", { headers: { cookie: `access=${LIVE}` } }),
+    );
+    expect(target(res)).toBe("/onboarding");
+  });
+
+  it.each(GATED)(
+    "expired access token (refresh succeeds): %s -> /onboarding, keeping the new cookies",
+    async (path) => {
+      stubRefreshWith("access=new; Path=/, profile_completed=false; Path=/");
+      const res = await visitNotOnboarded(path, `access=${EXPIRED}; refresh=r`);
+      expect(target(res)).toBe("/onboarding");
+      expect(res.headers.get("set-cookie")).toContain("access=new");
+    },
+  );
+
+  it("refresh without a profile flag falls back to the request cookie", async () => {
+    stubRefreshWith("access=new; Path=/");
+    expect(target(await visitNotOnboarded("/home", "refresh=r"))).toBe("/onboarding");
+  });
+
+  it("refresh reporting the profile complete lets the page through", async () => {
+    stubRefreshWith("access=new; Path=/, profile_completed=true; Path=/");
+    expect(target(await visitNotOnboarded("/jobs", "refresh=r"))).toBeNull();
+  });
+
+  it("onboarding, its APIs and public pages stay reachable", async () => {
+    for (const path of [
+      "/onboarding",
+      "/api/profile-complete",
+      "/api/create-profile",
+      "/api/checkphonenumberAvailability",
+      "/api/auth/me",
+      "/privacy-policy",
+    ]) {
+      expect(target(await visitNotOnboarded(path, `access=${LIVE}`))).toBeNull();
+      stubRefreshWith("access=new; Path=/, profile_completed=false; Path=/");
+      expect(target(await visitNotOnboarded(path, `access=${EXPIRED}; refresh=r`))).toBeNull();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("onboarded users are not affected", async () => {
+    expect(target(await visit("/profile/u1", `access=${LIVE}`))).toBeNull();
+    expect(target(await visit("/home", `access=${LIVE}`))).toBeNull();
+  });
+
+  it("logged-out visitors can still browse public pages", async () => {
+    expect(target(await visitNotOnboarded("/jobs", ""))).toBeNull();
+  });
+});
+
+describe("proxy - refreshed cookies reach the handler", () => {
+  it("rotated access / refresh / profile flag are forwarded on the request", async () => {
+    stubRefreshWith(
+      "access=new; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT, refresh=newref; Path=/, profile_completed=true; Path=/",
+    );
+    const res = await visitNotOnboarded("/api/profile-complete", `access=${EXPIRED}; refresh=r`);
+    expect(target(res)).toBeNull();
+    const forwarded = res.headers.get("x-middleware-request-cookie") ?? "";
+    expect(forwarded).toContain("access=new");
+    expect(forwarded).toContain("refresh=newref");
+    expect(forwarded).toContain("profile_completed=true");
+    expect(forwarded).not.toContain(EXPIRED);
+    // The browser still gets the rotated cookies.
+    expect(res.headers.get("set-cookie")).toContain("access=new");
+  });
+});

@@ -100,6 +100,44 @@ function isDisabledPath(pathname: string) {
   );
 }
 
+function isStaticPath(pathname: string) {
+  return (
+    pathname.startsWith("/_next") ||
+    pathname.startsWith("/static") ||
+    pathname === "/favicon.ico" ||
+    pathname.startsWith("/icon") ||
+    pathname.startsWith("/apple-icon") ||
+    pathname.startsWith("/apple-touch-icon")
+  );
+}
+
+/**
+ * Paths a logged-in user may only open once onboarding is complete — i.e.
+ * everything except statics, auth APIs, the public allow-list and /onboarding
+ * itself. Same rule as the main onboarding gate at the end of route().
+ */
+function requiresOnboarding(pathname: string) {
+  return (
+    !isStaticPath(pathname) &&
+    !pathname.startsWith("/api/auth") &&
+    !isPublicPath(pathname) &&
+    !pathname.startsWith("/onboarding")
+  );
+}
+
+/**
+ * Value of cookie `name` in /api/auth/refresh's (possibly comma-joined)
+ * set-cookie header. null when the header doesn't carry it. `,\s*name=` can't
+ * match inside an `Expires=Wed, 21 Oct …` attribute (a date, not a name).
+ */
+function readSetCookie(setCookie: string | null, name: string): string | null {
+  const match = setCookie?.match(new RegExp(`(?:^|,\\s*)${name}=([^;,]*)`));
+  return match ? match[1] : null;
+}
+
+/** Cookies the refresh rotates that downstream handlers must see THIS request. */
+const ROTATED_COOKIES = ["access", "refresh", "profile_completed"] as const;
+
 function redirectToAuth(req: NextRequest) {
   const url = new URL("/auth", req.url);
   const current = `${req.nextUrl.pathname}${req.nextUrl.search}`;
@@ -256,11 +294,42 @@ async function route(
     });
 
     if (refreshRes.ok) {
+      const setCookie = refreshRes.headers.get("set-cookie");
+
+      // The refresh route re-reads the onboarding state from the backend; trust
+      // that fresh value over the request's cookie when it is present.
+      const refreshedFlag = readSetCookie(setCookie, "profile_completed");
+      const completedNow =
+        refreshedFlag !== null ? refreshedFlag === "true" : profileCompleted;
+
+      // Hand the rotated values to THIS request too (same trick as the device
+      // id): otherwise route handlers / Server Components behind the proxy still
+      // read the expired access token, get a 401 from the backend and — for
+      // /api/profile-complete — fail closed for a user who really finished.
+      let forwarded = false;
+      for (const name of ROTATED_COOKIES) {
+        const value = readSetCookie(setCookie, name);
+        if (value) {
+          req.cookies.set(name, value);
+          forwarded = true;
+        }
+      }
+      const pass = () =>
+        forwarded || minted
+          ? NextResponse.next({ request: { headers: req.headers } })
+          : NextResponse.next();
+
       // The session is alive again, so auth pages are off limits here too —
       // otherwise an expired access token would let the OTP page render.
-      const res = authPageRedirect(req) ?? next();
+      // The onboarding gate applies too: this branch used to return next() for
+      // every page, so a not-onboarded user whose access token had expired
+      // could open /home, /jobs, /profile/... without finishing onboarding.
+      const res =
+        authPageRedirect(req) ??
+        (!completedNow && requiresOnboarding(pathname)
+          ? NextResponse.redirect(new URL("/onboarding", req.url))
+          : pass());
 
-      const setCookie = refreshRes.headers.get("set-cookie");
       if (setCookie) {
         res.headers.set("set-cookie", setCookie);
       }
@@ -293,14 +362,7 @@ async function route(
   // ----------------------------------
   // Skip static files
   // ----------------------------------
-  if (
-    pathname.startsWith("/_next") ||
-    pathname.startsWith("/static") ||
-    pathname === "/favicon.ico" ||
-    pathname.startsWith("/icon") ||
-    pathname.startsWith("/apple-icon") ||
-    pathname.startsWith("/apple-touch-icon")
-  ) {
+  if (isStaticPath(pathname)) {
     return next();
   }
 

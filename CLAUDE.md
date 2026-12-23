@@ -93,7 +93,7 @@ High blast radius shared UI: `commonUI/Header.tsx`, `commonUI/Avatar.tsx` (18 us
 
 ## 8. Testing & Verification
 
-- Automated coverage is tiny (13 vitest files — see PROJECT_ARCHITECTURE.md §14). Manual verification is mandatory.
+- Automated coverage is tiny (14 vitest files — see PROJECT_ARCHITECTURE.md §14). Manual verification is mandatory.
 - Per change: ESLint before/after (JSON method §3), `git diff` review, line-ending check, CSS brace balance for CSS edits.
 - Where possible: `npm test`, `npm run build` (from Windows), served-asset check, headless-Chrome measurement for layout/CSS.
 - Manual checklist for the user: logged out / logged in / not onboarded; dark + light; mobile + desktop; core regression (feed, jobs, events, company, resources, profile save, notifications, login/logout, Back restores list state).
