@@ -73,6 +73,7 @@ The user is a backend developer new to this front end, reads replies in the VS C
 - **Server Actions must RETURN errors, not throw** — thrown messages are hidden in production and show as dev "Console Error" overlays (see `forgotPassword` in `src/services/auth.services.ts`).
 - Envelope everywhere: `{ status: "OK"|"ERROR", code?, message?, data }`.
 - **Theming:** `useTheme()` (`src/context/ThemeContext.tsx`) returns `preference`, `resolvedTheme`, `setPreference`, `syncThemeFromApi` — there is **no `isLight` field**. Derive it locally: `const { resolvedTheme } = useTheme(); const isLight = resolvedTheme === "light";` (`const { isLight } = useTheme()` fails the build with TS2339). Branch inline styles on it — always style both themes.
+- **Failed request → toast:** use `showRequestError(err, message)` from `src/lib/offlineToast.ts` (not `toast.error`), so a lost connection always shows the one "No internet connection…" message; `blockIfOffline()` before an ungated action. Plain `toast.error` is for validation only.
 - Cookies only via `src/lib/authCookies.ts`. Sanitize backend HTML with `src/lib/sanitizeHtml.ts`. Disable submit while pending; no retries on writes.
 - Keep comments explaining *why* for non-obvious styling/logic (existing code style).
 - Mobile breakpoints in use: MUI `lg` for the header drawer, `767px` and `480px` in CSS.
@@ -93,7 +94,7 @@ High blast radius shared UI: `commonUI/Header.tsx`, `commonUI/Avatar.tsx` (18 us
 
 ## 8. Testing & Verification
 
-- Automated coverage is tiny (14 vitest files — see PROJECT_ARCHITECTURE.md §14). Manual verification is mandatory.
+- Automated coverage is tiny (17 vitest files — see PROJECT_ARCHITECTURE.md §14). Manual verification is mandatory.
 - Per change: ESLint before/after (JSON method §3), `git diff` review, line-ending check, CSS brace balance for CSS edits.
 - Where possible: `npm test`, `npm run build` (from Windows), served-asset check, headless-Chrome measurement for layout/CSS.
 - Manual checklist for the user: logged out / logged in / not onboarded; dark + light; mobile + desktop; core regression (feed, jobs, events, company, resources, profile save, notifications, login/logout, Back restores list state).
