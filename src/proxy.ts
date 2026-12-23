@@ -128,6 +128,28 @@ function authPageRedirect(req: NextRequest): NextResponse | null {
 }
 
 /**
+ * Where to send a LOGGED-OUT visitor (or one whose session just died), or null
+ * when the request may continue. /auth/verify is only meaningful while a code
+ * is actually out — `otp_pending` is set by /api/auth/login (OTP-required
+ * outcome) and /api/auth/signup, and cleared by /api/auth/verify. Without it
+ * there is no code to enter, so a direct hit goes to the Log in tab
+ * (callbackUrl kept). Every other public page is untouched.
+ */
+function loggedOutAuthPageRedirect(req: NextRequest): NextResponse | null {
+  const { pathname, searchParams } = req.nextUrl;
+  if (pathname !== "/auth/verify" || req.cookies.get("otp_pending")?.value) {
+    return null;
+  }
+  const url = new URL("/auth", req.url);
+  url.searchParams.set("tab", "login");
+  const rawCallback = searchParams.get(CALLBACK_URL_PARAM);
+  if (isSafeCallbackUrl(rawCallback)) {
+    url.searchParams.set(CALLBACK_URL_PARAM, rawCallback);
+  }
+  return NextResponse.redirect(url);
+}
+
+/**
  * Every request passes through here first, which is why the web client's device
  * identity is minted HERE rather than in a client bootstrap: the id then exists
  * on the very first request, before any React runs, so a first-time visitor's
@@ -257,7 +279,7 @@ async function route(
     const res =
       isAccountOnlyPath(pathname) || pathname.startsWith("/onboarding")
         ? redirectToAuth(req)
-        : next();
+        : (loggedOutAuthPageRedirect(req) ?? next());
     res.cookies.delete("access");
     res.cookies.delete("refresh");
     // The UserSession row this browser belonged to died with those tokens —
@@ -293,8 +315,13 @@ async function route(
   // Public routes
   // ----------------------------------
   if (isPublicPath(pathname)) {
-    // Prevent logged-in users from visiting auth pages
-    return (isAuthenticated ? authPageRedirect(req) : null) ?? next();
+    // Logged in: auth pages are off limits. Logged out: /auth/verify needs a
+    // pending OTP.
+    return (
+      (isAuthenticated
+        ? authPageRedirect(req)
+        : loggedOutAuthPageRedirect(req)) ?? next()
+    );
   }
 
   // ----------------------------------

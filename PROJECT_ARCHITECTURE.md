@@ -1,6 +1,6 @@
 # YP-Web — Project Architecture
 
-> Verified against the code on **2026-12-10** (§9 password login + tests section §14 re-checked 2026-12-21) (branch `main`, HEAD `88f9a94`; Next.js 16.3.1; 330 TS/TSX files, ~70.5k lines excluding the stray copy in `src/components/jobs/`).
+> Verified against the code on **2026-12-10** (§9 password login + tests section §14 re-checked 2026-12-21; §9 /auth/verify proxy rule 2026-12-23) (branch `main`, HEAD `88f9a94`; Next.js 16.3.1; 330 TS/TSX files, ~70.5k lines excluding the stray copy in `src/components/jobs/`).
 > Tags: **[Not verified]** = could not be confirmed from this repo. Rules and workflow live in `CLAUDE.md`; status and bugs live in `PROJECT_PROGRESS.md`.
 
 ---
@@ -138,7 +138,7 @@ Junk / special: `src/components/jobs/` contains a stray full project copy (packa
 
 ## 9. Authentication & Authorization
 
-- **Password login:** `POST /api/auth/login` → backend `/api/mobile/auth/login` → sets cookies. `getLoginOutcome()` (`src/lib/loginOutcome.ts`, shared by the route and `Login.tsx`) decides the next step: tokens issued → logged in (`otp_pending` cleared); `verification_status: true` without tokens → `otp_pending` → `/auth/verify` → `/api/auth/verify`; neither → error toast. The backend asks for an OTP when `is_2fa_enabled` (default ON for email sign-ups) or the account was created via social login. `src/proxy.ts` redirects logged-in users away from `/auth*` (also after a token refresh) unless `otp_pending` is set.
+- **Password login:** `POST /api/auth/login` → backend `/api/mobile/auth/login` → sets cookies. `getLoginOutcome()` (`src/lib/loginOutcome.ts`, shared by the route and `Login.tsx`) decides the next step: tokens issued → logged in (`otp_pending` cleared); `verification_status: true` without tokens → `otp_pending` → `/auth/verify` → `/api/auth/verify`; neither → error toast. The backend asks for an OTP when `is_2fa_enabled` (default ON for email sign-ups) or the account was created via social login. `src/proxy.ts` redirects logged-in users away from `/auth*` (also after a token refresh) unless `otp_pending` is set; logged-out visitors (and dead sessions) opening `/auth/verify` without `otp_pending` go to `/auth?tab=login` (safe `callbackUrl` kept). `otp_pending` is set by `api/auth/login` (OTP-required outcome) and `api/auth/signup`, cleared by `api/auth/verify`.
 - **Social:** NextAuth (`src/auth.ts`) `signIn` callback → backend login (or signup + login) → same cookies.
 - **Forgot password:** `/auth/forgot-password` → `forgotPassword()` server action (returns `{status:"ERROR", message}` on failure, e.g. "No account found…") → `/auth/reset-password`.
 - **Cookies** (set/clear ONLY via `src/lib/authCookies.ts`): `access`, `refresh` (httpOnly; session-only until onboarding done), `yp_session_id` (httpOnly), `otp_pending` (httpOnly, 10 min), `profile_completed`, `yp_device_id`, `login_type`, `theme_settings`, `yp_auth_hint`.

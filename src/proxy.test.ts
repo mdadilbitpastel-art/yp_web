@@ -57,9 +57,40 @@ describe("proxy - /auth/verify", () => {
     expect(target(await visit("/auth/verify", `access=${LIVE}; otp_pending=true`))).toBeNull();
   });
 
-  it("opens for a logged-out user (signup / 2FA step) and for a dead session", async () => {
-    expect(target(await visit("/auth/verify", ""))).toBeNull();
+  it("opens for a logged-out user while an OTP is pending (signup / 2FA step)", async () => {
+    expect(target(await visit("/auth/verify?purpose=SIGNUP", "otp_pending=true"))).toBeNull();
     stubRefresh(false);
-    expect(target(await visit("/auth/verify", "refresh=dead"))).toBeNull();
+    expect(target(await visit("/auth/verify", "refresh=dead; otp_pending=true"))).toBeNull();
+  });
+
+  it("logged out, no pending OTP -> Log in tab", async () => {
+    const res = await visit("/auth/verify?email=a%40b.c&purpose=TWO_FACTOR", "");
+    const url = new URL(res.headers.get("location")!);
+    expect(url.pathname).toBe("/auth");
+    expect(url.searchParams.get("tab")).toBe("login");
+    // Contact details from the old URL are not carried over.
+    expect(url.searchParams.get("email")).toBeNull();
+  });
+
+  it("logged out, no pending OTP: a safe callbackUrl is kept, an unsafe one dropped", async () => {
+    const kept = await visit("/auth/verify?callbackUrl=%2Fnotifications", "");
+    expect(new URL(kept.headers.get("location")!).searchParams.get("callbackUrl")).toBe(
+      "/notifications",
+    );
+    const dropped = await visit("/auth/verify?callbackUrl=https%3A%2F%2Fevil.com", "");
+    expect(new URL(dropped.headers.get("location")!).searchParams.get("callbackUrl")).toBeNull();
+  });
+
+  it("dead session, no pending OTP -> Log in tab and stale tokens cleared", async () => {
+    stubRefresh(false);
+    const res = await visit("/auth/verify", "refresh=dead");
+    expect(target(res)).toBe("/auth");
+    expect(res.headers.get("set-cookie")).toMatch(/refresh=;/);
+  });
+
+  it("other logged-out auth pages are unaffected", async () => {
+    expect(target(await visit("/auth", ""))).toBeNull();
+    expect(target(await visit("/auth?tab=signup", ""))).toBeNull();
+    expect(target(await visit("/auth/forgot-password", ""))).toBeNull();
   });
 });
