@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { ChevronDown, PlusCircle, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LIST_OPEN_ATTR, findExactMatch } from "@/lib/listSearchEnter";
 
 export interface Option {
   value: string;
@@ -163,6 +164,24 @@ const MultiSelectDropdown = ({
     setSearchTerm("");
   };
 
+  // Enter in the search box adds what was typed (the option with that exact
+  // name, else a custom entry) and keeps the list open for the next one. Always
+  // swallowed so a surrounding <form> doesn't submit.
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    // Already picked: just clear the box — Enter must never REMOVE an item.
+    if (findExactMatch(selectedItems, searchTerm, (o) => o.label)) {
+      setSearchTerm("");
+      return;
+    }
+    const match = findExactMatch(externalOptions, searchTerm, (o) => o.label);
+    if (match) handleSelect(match);
+    else if (canAddCustom) handleAddCustom();
+  };
+
   const handleRemove = (value: string) => {
     const updatedItems = selectedItems.filter((item) => item.value !== value);
     onChange(updatedItems);
@@ -192,7 +211,11 @@ const MultiSelectDropdown = ({
   }, []);
 
   return (
-    <div ref={containerRef} className="w-full relative">
+    <div
+      ref={containerRef}
+      className="w-full relative"
+      {...{ [LIST_OPEN_ATTR]: isOpen ? "true" : undefined }}
+    >
       <div
         className={cn(
           "min-h-10 px-3 py-2 border rounded-lg bg-white cursor-pointer flex items-center justify-between gap-2 transition-colors multi-dropdown",
@@ -271,6 +294,7 @@ const MultiSelectDropdown = ({
                   return;
                 setSearchTerm(e.target.value);
               }}
+              onKeyDown={handleSearchKeyDown}
               className={cn(
                 "w-full px-3 py-2 border border-gray-300 rounded-md h-[34px] multi-select-search-input",
               )}

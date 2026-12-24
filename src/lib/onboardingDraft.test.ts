@@ -5,6 +5,8 @@ import {
   readOnboardingDraft,
   saveOnboardingAbout,
   saveOnboardingEducation,
+  keepUnfinishedAbout,
+  keepUnfinishedEducation,
   clearOnboardingDraft,
   lastSavedStep,
 } from "./onboardingDraft";
@@ -98,6 +100,29 @@ describe("onboardingDraft", () => {
     const draft = readOnboardingDraft();
     expect(draft?.about?.location).toBe("Manchester");
     expect(draft?.education).toEqual(education);
+  });
+
+  it("keeps an unfinished step's values and reopens on that step", () => {
+    // The page passes its whole form: only the draft fields may be stored.
+    keepUnfinishedAbout({ ...about, dob: "2001-01-02", ...{ imagePreview: "blob:x" } });
+    let draft = readOnboardingDraft();
+    expect(draft?.about).toEqual({ ...about, dob: "2001-01-02" });
+    expect(lastSavedStep(draft)).toBe(-1);
+
+    saveOnboardingAbout(about);
+    keepUnfinishedEducation({ ...education, institution: "" });
+    expect(lastSavedStep(readOnboardingDraft())).toBe(0);
+
+    // Saving About again must not make the unfinished Education count as saved.
+    keepUnfinishedAbout(about);
+    expect(lastSavedStep(readOnboardingDraft())).toBe(-1);
+    saveOnboardingAbout(about);
+    expect(lastSavedStep(readOnboardingDraft())).toBe(0);
+
+    saveOnboardingEducation(education);
+    draft = readOnboardingDraft();
+    expect(draft?.education).toEqual(education);
+    expect(lastSavedStep(draft)).toBe(1);
   });
 
   it("clears the draft once onboarding is submitted", () => {

@@ -10,9 +10,10 @@
 // browser/tab, matching the `profile_completed=false` session cookie. Killing
 // the browser leaves nothing behind, so the next visit starts onboarding clean.
 //
-// Only saved steps come back. Filling in Education and refreshing WITHOUT
-// pressing "Save & Continue" restores About only; the half-typed Education
-// fields are intentionally dropped, because nothing ever saved them.
+// A step is also KEPT, as unfinished, when its DOB, Location or Skills change
+// (keepUnfinished*): the user stays on the step, and a refresh must bring back
+// what it held and reopen that same step. Other half-typed fields that nothing
+// saved or kept are intentionally dropped by a refresh.
 //
 // Step 3 (Profile Photo) is deliberately NOT persisted — a File / object URL
 // can't be serialised, and re-picking the image is trivial.
@@ -47,6 +48,8 @@ export type OnboardingDraft = {
   version: number;
   about?: OnboardingAboutDraft;
   education?: OnboardingEducationDraft;
+  /** Steps (0 = About, 1 = Education) kept without being completed. */
+  unfinished?: number[];
 };
 
 const ABOUT_KEYS: (keyof OnboardingAboutDraft)[] = [
@@ -123,22 +126,37 @@ export function readOnboardingDraft(): OnboardingDraft | null {
     const education = normalizeEducation(parsed.education);
     if (!about && !education) return null;
 
-    return { version: DRAFT_VERSION, about, education };
+    const unfinished = Array.isArray(parsed.unfinished)
+      ? parsed.unfinished.filter((s: unknown) => s === 0 || s === 1)
+      : [];
+
+    return {
+      version: DRAFT_VERSION,
+      about,
+      education,
+      ...(unfinished.length > 0 && { unfinished }),
+    };
   } catch {
     return null;
   }
 }
 
-/** Merge one section into the stored draft, leaving the other section intact. */
-function writeSection(section: Partial<OnboardingDraft>): void {
+/** Merge one step into the stored draft, leaving the other step intact. */
+function writeSection(
+  step: 0 | 1,
+  section: Pick<OnboardingDraft, "about" | "education">,
+  finished: boolean,
+): void {
   if (typeof window === "undefined") return;
   try {
     const current = readOnboardingDraft();
+    const others = (current?.unfinished ?? []).filter((s) => s !== step);
     const next: OnboardingDraft = {
       version: DRAFT_VERSION,
       about: current?.about,
       education: current?.education,
       ...section,
+      unfinished: finished ? others : [...others, step],
     };
     window.sessionStorage.setItem(ONBOARDING_DRAFT_KEY, JSON.stringify(next));
   } catch {
@@ -148,12 +166,23 @@ function writeSection(section: Partial<OnboardingDraft>): void {
 
 /** Persist the About step (called from "Save & Next"). */
 export function saveOnboardingAbout(about: OnboardingAboutDraft): void {
-  writeSection({ about });
+  writeSection(0, { about }, true);
 }
 
 /** Persist the Education step (called from "Save & Continue"). */
 export function saveOnboardingEducation(education: OnboardingEducationDraft): void {
-  writeSection({ education });
+  writeSection(1, { education }, true);
+}
+
+/** Keep the About step as it is now, without completing it. Takes the whole
+ *  form; only the draft fields are stored. */
+export function keepUnfinishedAbout(form: OnboardingAboutDraft): void {
+  writeSection(0, { about: normalizeAbout(form) }, false);
+}
+
+/** Keep the Education step as it is now, without completing it. */
+export function keepUnfinishedEducation(form: OnboardingEducationDraft): void {
+  writeSection(1, { education: normalizeEducation(form) }, false);
 }
 
 /**
@@ -189,9 +218,11 @@ function purgeLegacyLocalDraft(): void {
  * Index of the last step the user actually saved: 0 = About, 1 = Education,
  * -1 = nothing. Derived from which sections are present rather than stored, so
  * a hand-edited / truncated blob can't strand the user on an empty step.
+ * An unfinished step does not count, so the stepper reopens on it.
  */
 export function lastSavedStep(draft: OnboardingDraft | null): number {
   if (!draft) return -1;
+  if (draft.unfinished?.length) return Math.min(...draft.unfinished) - 1;
   if (draft.education) return 1;
   if (draft.about) return 0;
   return -1;

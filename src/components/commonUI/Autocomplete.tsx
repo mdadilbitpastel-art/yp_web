@@ -12,6 +12,7 @@ import React, {
   KeyboardEvent,
 } from "react";
 import { toast } from "react-toastify";
+import { LIST_OPEN_ATTR, findExactMatch } from "@/lib/listSearchEnter";
 
 type Option = {
   id: number | string;
@@ -206,6 +207,11 @@ export default function Autocomplete({
      Keyboard navigation
   ----------------------------- */
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // Enter while choosing from the list must not submit a surrounding <form>.
+    // (A free-typed value with no highlighted row may still submit it.)
+    if (open && e.key === "Enter" && (!allowTyping || highlightIndex >= 0)) {
+      e.preventDefault();
+    }
     if (!open || filteredOptions.length === 0) return;
 
     if (e.key === "ArrowDown") {
@@ -234,6 +240,24 @@ export default function Autocomplete({
       setOpen(false);
       setHighlightIndex(-1);
       setIsTyping(false);
+    }
+  };
+
+  // Enter in the dropdown search: pick the highlighted row, else the option
+  // with exactly the typed name, else add the typed text as a custom entry
+  // (when allowed). Always swallowed so a surrounding <form> doesn't submit.
+  const handleSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const match =
+      filteredOptions[highlightIndex] ??
+      findExactMatch(options, dropdownSearch, (o) => o.name);
+    if (match) {
+      selectOption(match.name);
+    } else if (showAddOption) {
+      selectOption(dropdownSearch.trim());
     }
   };
 
@@ -278,7 +302,11 @@ export default function Autocomplete({
   };
 
   return (
-    <div ref={containerRef} className="custom-dropdown-autocomplete relative">
+    <div
+      ref={containerRef}
+      className="custom-dropdown-autocomplete relative"
+      {...{ [LIST_OPEN_ATTR]: open ? "true" : undefined }}
+    >
       <div className="relative">
         <input
           ref={inputRef}
@@ -369,7 +397,11 @@ export default function Autocomplete({
                 onChange={(e) => {
                   if (customAddon && e.target.value.length > 50) return;
                   setDropdownSearch(e.target.value);
+                  // The rows change with the search, so an old highlight would
+                  // make Enter pick a different row.
+                  setHighlightIndex(-1);
                 }}
+                onKeyDown={handleSearchKeyDown}
               />
 
               {customAddon && dropdownSearch.length > 0 && (

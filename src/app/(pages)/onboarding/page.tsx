@@ -68,9 +68,12 @@ import {
   readOnboardingDraft,
   saveOnboardingAbout,
   saveOnboardingEducation,
+  keepUnfinishedAbout,
+  keepUnfinishedEducation,
   clearOnboardingDraft,
   lastSavedStep,
 } from "@/lib/onboardingDraft";
+import { isInsideOpenList } from "@/lib/listSearchEnter";
 import { resolvePrefillName } from "@/lib/prefillName";
 import {
   claimOnboardingTab,
@@ -79,6 +82,7 @@ import {
 } from "@/lib/onboardingTabGuard";
 
 import { MapPin } from "lucide-react";
+import { isValidPhoneNumber } from "libphonenumber-js";
 
 type ValidationResult = {
   valid: boolean;
@@ -294,9 +298,7 @@ export default function StepperForm() {
   // console.log("All fetched all skills: ", allSkills);
 
 
-  const [isPhoneValid, setIsPhoneValid] = useState(true);
   const [isCheckingPhone, setIsCheckingPhone] = useState(false);
-  const onboardingRootRef = useRef<HTMLFormElement | null>(null);
 
   // const [selected, setSelected] = useState<Option[]>([]);
 
@@ -557,6 +559,26 @@ export default function StepperForm() {
 
   const [formData, setFormData] = useState(createInitialFormData);
 
+  // The form as last rendered, for code that continues after an await.
+  const formDataRef = useRef(formData);
+  useEffect(() => {
+    formDataRef.current = formData;
+  }, [formData]);
+
+  const isPhoneLocked = !!cookieUser?.phone_number;
+
+  // Derived from the value, never stored: a restored draft can hold a
+  // half-typed number. A locked phone (from the backend) is always valid.
+  const isPhoneValid = useMemo(() => {
+    const phone = formData.phone.trim();
+    return (
+      isPhoneLocked ||
+      !phone ||
+      isCallingCodeOnly(phone) ||
+      isValidPhoneNumber(phone)
+    );
+  }, [formData.phone, isPhoneLocked]);
+
   // Email the restored draft was saved under. Used to detect a draft left behind
   // by a DIFFERENT account on a shared browser (see the prefill effect below).
   const draftOwnerEmailRef = useRef<string | null>(null);
@@ -570,15 +592,14 @@ export default function StepperForm() {
   }, [formData.careerStatus]);
 
   // Restore the saved draft on mount, so a refresh mid-onboarding resumes where
-  // the user left off. Only steps the user explicitly SAVED are in the draft —
-  // a half-filled Education that was never saved comes back empty by design.
+  // the user left off: on the step after the last saved one, or on a step that
+  // was kept unfinished (see keepAboutChange / keepEducationChange).
   //
   // Runs BEFORE the session/cookie prefill effect below, so its queued update is
   // the `prev` that prefill merges into and the restored values win.
   useEffect(() => {
     const draft = readOnboardingDraft();
-    const savedStep = lastSavedStep(draft);
-    if (!draft || savedStep < 0) return;
+    if (!draft) return;
 
     draftOwnerEmailRef.current = draft.about?.email?.trim() || null;
 
@@ -589,7 +610,7 @@ export default function StepperForm() {
     }));
 
     // Land on the step AFTER the last saved one (clamped to the final step).
-    setCurrentStep(Math.min(savedStep + 1, steps.length - 1));
+    setCurrentStep(Math.min(lastSavedStep(draft) + 1, steps.length - 1));
   }, []);
 
   useEffect(() => {
@@ -807,6 +828,19 @@ export default function StepperForm() {
     closeCropper();
   };
 
+  // DOB, Location and Skills are kept as soon as they change, together with the
+  // rest of their step, so a refresh before "Save & Continue" loses nothing.
+  const keepAboutChange = (change: { location?: string; dob?: string }) => {
+    setFormData((prev) => ({ ...prev, ...change }));
+    keepUnfinishedAbout({ ...formData, ...change });
+    draftOwnerEmailRef.current = formData.email.trim() || null;
+  };
+
+  const keepEducationChange = (change: { additionalSkills: string[] }) => {
+    setFormData((prev) => ({ ...prev, ...change }));
+    keepUnfinishedEducation({ ...formData, ...change });
+  };
+
   const handleNext = async () => {
     const result = validateStepData(currentStep, formData);
 
@@ -838,17 +872,27 @@ export default function StepperForm() {
         }
       }
 
+      // The form may have changed during the phone check: save what it holds
+      // now, and only if it is still valid with the number that was checked.
+      const latest = formDataRef.current;
+      if (latest.phone !== formData.phone) return;
+      const latestResult = validateStepData(currentStep, latest);
+      if (!latestResult.valid) {
+        toast.error(latestResult.message);
+        return;
+      }
+
       // "Save & Next" — persist About now so a refresh restores it.
       saveOnboardingAbout({
-        firstName: formData.firstName,
-        lastName: formData.lastName,
-        email: formData.email,
-        phone: formData.phone,
-        location: formData.location,
-        dob: formData.dob,
-        gender: formData.gender,
+        firstName: latest.firstName,
+        lastName: latest.lastName,
+        email: latest.email,
+        phone: latest.phone,
+        location: latest.location,
+        dob: latest.dob,
+        gender: latest.gender,
       });
-      draftOwnerEmailRef.current = formData.email.trim() || null;
+      draftOwnerEmailRef.current = latest.email.trim() || null;
     }
 
     if (currentStep < steps.length - 1) {
@@ -1108,39 +1152,18 @@ export default function StepperForm() {
 
   const isStepValid = validateStep(currentStep);
 
-  // Bulletproof Enter-to-advance: listen at the form node so we still catch
-  // Enter even if a child input (e.g. PhoneInput, Autocomplete) stops the
-  // native submit from firing.
-  useEffect(() => {
-    const node = onboardingRootRef.current;
-    if (!node) return;
-
-    const handler = (e: KeyboardEvent) => {
-      if (e.key !== "Enter") return;
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === "TEXTAREA" || tag === "BUTTON") return;
-      if (target?.isContentEditable) return;
-      // Don't hijack Enter when an autocomplete / select dropdown is open —
-      // the user is selecting an option, not submitting.
-      if (document.querySelector('[data-state="open"]')) return;
-      if (!isStepValid) return;
-      e.preventDefault();
-      if (currentStep === 0) {
-        if (isCheckingPhone) return;
-        handleNext();
-      } else if (currentStep < steps.length - 1) {
-        handleSaveAndContinue();
-      } else {
-        handleSubmit();
-      }
-    };
-
-    node.addEventListener("keydown", handler);
-    return () => node.removeEventListener("keydown", handler);
-    // isPageLoading: the form only mounts once loading ends, so re-run then
-    // to attach the listener to it.
-  }, [currentStep, isStepValid, isCheckingPhone, isPageLoading]);
+  // The one way forward for the submit button and for Enter.
+  const advanceStep = () => {
+    if (!isStepValid) return;
+    if (currentStep === 0) {
+      if (isCheckingPhone) return;
+      handleNext();
+    } else if (currentStep < steps.length - 1) {
+      handleSaveAndContinue();
+    } else {
+      handleSubmit();
+    }
+  };
 
   const progressPercentage = isSubmitted
     ? 100
@@ -1268,7 +1291,6 @@ export default function StepperForm() {
   // const isNameLocked = !!(session?.user?.name || cookieUser?.full_name);
   const isNameLocked = false;
   const isEmailLocked = !!(session?.user?.email || cookieUser?.email);
-  const isPhoneLocked = !!cookieUser?.phone_number;
 
   // Hold the branded shell + skeleton (never the form) while loading.
   // `tabOwnsStepper === false` means the guard is tearing the stale session
@@ -1289,19 +1311,10 @@ export default function StepperForm() {
     <AuthBackground>
       <AuthCard className="onboarding-card">
         <form
-          ref={onboardingRootRef}
           className="form-onbording"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!isStepValid) return;
-            if (currentStep === 0) {
-              if (isCheckingPhone) return;
-              handleNext();
-            } else if (currentStep < steps.length - 1) {
-              handleSaveAndContinue();
-            } else {
-              handleSubmit();
-            }
+            advanceStep();
           }}
           onKeyDown={(e) => {
             if (e.key !== "Enter") return;
@@ -1313,16 +1326,12 @@ export default function StepperForm() {
             // Allow Enter inside textarea / contenteditable / buttons
             if (tag === "TEXTAREA" || tag === "BUTTON") return;
             if ((target as HTMLElement).isContentEditable) return;
+            // Enter in an open Location / Skills list belongs to that list.
+            if (isInsideOpenList(target)) return;
             e.preventDefault();
-            if (!isStepValid) return;
-            if (currentStep === 0) {
-              if (isCheckingPhone) return;
-              handleNext();
-            } else if (currentStep < steps.length - 1) {
-              handleSaveAndContinue();
-            } else {
-              handleSubmit();
-            }
+            // A popover is open: the user is choosing there, not submitting.
+            if (document.querySelector('[data-state="open"]')) return;
+            advanceStep();
           }}
         >
           {/* On phones this block becomes the app's gradient header (back
@@ -1532,15 +1541,11 @@ export default function StepperForm() {
                     onChange={(value) =>
                       setFormData((prev) => ({ ...prev, phone: value }))
                     }
-                    onValidationChange={(valid) => {
-                      // If phone is locked (from backend), always treat as valid
-                      if (isPhoneLocked) {
-                        setIsPhoneValid(true);
-                        return;
-                      }
-
-                      setIsPhoneValid(valid);
-                    }}
+                    error={
+                      isPhoneValid
+                        ? undefined
+                        : "Please enter a valid phone number"
+                    }
                   />
                 </div>
 
@@ -1551,9 +1556,7 @@ export default function StepperForm() {
                     // options={allLocations}
                     options={locationOptions}
                     value={formData.location}
-                    onChange={(value) =>
-                      setFormData((prev) => ({ ...prev, location: value }))
-                    }
+                    onChange={(value) => keepAboutChange({ location: value })}
                     placeholder="Location*"
                     dropdownClassName=" overflow-y-auto custom-onboarding-dropdown"
                     dropdownSearchPlaceholder="Search Locations..."
@@ -1571,10 +1574,9 @@ export default function StepperForm() {
                     <DatePicker
                       value={dobDate}
                       onChange={(date) =>
-                        setFormData((prev) => ({
-                          ...prev,
+                        keepAboutChange({
                           dob: date ? format(date, "yyyy-MM-dd") : "",
-                        }))
+                        })
                       }
                       placeholder="DOB"
                       minDate={DOB_MIN_DATE}
@@ -1912,10 +1914,9 @@ export default function StepperForm() {
                       placeholder="Enter top skills here"
                       onChange={(items) => {
                         // console.log("Skills changed:", items); // Debug log
-                        setFormData((prev) => ({
-                          ...prev,
+                        keepEducationChange({
                           additionalSkills: items.map((i) => i.value),
-                        }));
+                        });
                       }}
                       searchPlaceholder="Search top skills..."
                       noResultsText="No skills found"
