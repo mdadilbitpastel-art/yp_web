@@ -18,6 +18,8 @@ import mainstyles from "../../../_assets/style/style.module.css";
 import { useRouter } from "next/navigation";
 import { fileToBase64 } from "@/helpers/fileToBase64";
 import { toast } from "react-toastify";
+import { queueProfileSavedToast } from "@/lib/profileSavedToast";
+import { showRequestError } from "@/lib/offlineToast";
 
 import Cropper from "react-easy-crop";
 import { getCroppedImage } from "@/helpers/getCroppedImage";
@@ -859,13 +861,14 @@ export default function StepperForm() {
           setIsCheckingPhone(true);
           const response = await checkPhoneAvailability(phone);
           if (response?.data?.available !== true) {
-            toast.error(
+            showRequestError(
+              null,
               response?.message || "Phone number is already in use",
             );
             return;
           }
         } catch (err: any) {
-          toast.error(err?.message || "Failed to verify phone number");
+          showRequestError(err, err?.message || "Failed to verify phone number");
           return;
         } finally {
           setIsCheckingPhone(false);
@@ -1024,7 +1027,8 @@ export default function StepperForm() {
       // console.log("Profile data:", form);
 
       await createProfile(form);
-      toast.success("Profile created successfully!");
+      // Shown by /home: a toast fired here is wiped by the page load below.
+      queueProfileSavedToast();
 
       // Onboarding is done — the draft has served its purpose.
       clearOnboardingDraft();
@@ -1042,7 +1046,7 @@ export default function StepperForm() {
       // }, 1500);
     } catch (err: any) {
       console.error(err);
-      toast.error(err.message || "Something went wrong while submitting.");
+      showRequestError(err, err.message || "Something went wrong while submitting.");
       setIsSubmitted(false);
     }
   };

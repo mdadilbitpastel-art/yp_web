@@ -1,14 +1,20 @@
 "use client";
-import { useState, Suspense } from "react";
+import { useEffect, useState, Suspense } from "react";
 import { useSession } from "next-auth/react";
 import { Option } from "../../../components/commonUI/Multiselect";
 import { useUserProfile } from "@/app/hooks/useUserProfile";
 import { useRouter } from "next/navigation";
 import FeedLayout from "@/components/home/FeedLayout";
+import { showQueuedProfileSavedToast } from "@/lib/profileSavedToast";
 
 function DashboardContent() {
   const router = useRouter();
   const { data: session } = useSession();
+
+  // Arriving from the last onboarding step: confirm the profile was saved.
+  useEffect(() => {
+    showQueuedProfileSavedToast();
+  }, []);
 
   // console.log("Social Login Session during home: ", session);
 
