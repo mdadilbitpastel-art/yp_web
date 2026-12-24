@@ -20,6 +20,7 @@ import { fileToBase64 } from "@/helpers/fileToBase64";
 import { toast } from "react-toastify";
 import { queueProfileSavedToast } from "@/lib/profileSavedToast";
 import { showRequestError } from "@/lib/offlineToast";
+import { loadPhotoForCrop, PHOTO_ACCEPT } from "@/lib/photoFile";
 
 import Cropper from "react-easy-crop";
 import { getCroppedImage } from "@/helpers/getCroppedImage";
@@ -811,16 +812,20 @@ export default function StepperForm() {
     }));
   };
 
-  const handleImageUpload = (e: any) => {
-    const file = e.target.files[0];
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
+    // The browser fires no change event for the file the input already holds,
+    // so clear it on every pick: the same photo can then be chosen again.
+    input.value = "";
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      setCropSrc(reader.result as string);
+    try {
+      setCropSrc(await loadPhotoForCrop(file));
       setShowCropper(true);
-    };
-    reader.readAsDataURL(file);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
   };
 
   const onCropComplete = (_: any, croppedPixels: any) => {
@@ -841,7 +846,7 @@ export default function StepperForm() {
       imagePreview: URL.createObjectURL(croppedFile),
     }));
 
-    setShowCropper(false);
+    closeCropper();
   };
 
   const handleNext = async () => {
@@ -1135,17 +1140,12 @@ export default function StepperForm() {
     }
   };
 
-  const handleCropCancel = () => {
+  const closeCropper = () => {
     setShowCropper(false);
     setCropSrc(null);
     setCroppedAreaPixels(null);
     setCrop({ x: 0, y: 0 });
     setZoom(1);
-
-    // reset file input so same image can be selected again
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
   };
 
   const isStepValid = validateStep(currentStep);
@@ -2102,7 +2102,7 @@ export default function StepperForm() {
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept={PHOTO_ACCEPT}
                     onChange={handleImageUpload}
                     className="hidden"
                   />
@@ -2244,7 +2244,7 @@ export default function StepperForm() {
                 <div className="flex justify-end gap-3 mt-4">
                   <button
                     type="button"
-                    onClick={handleCropCancel}
+                    onClick={closeCropper}
                     className="apply-btn"
                   >
                     Cancel
