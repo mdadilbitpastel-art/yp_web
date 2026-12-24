@@ -25,6 +25,7 @@ import {
   getBookingDetailAction,
 } from "@/app/actions/events";
 import { UnauthenticatedError } from "@/lib/authError";
+import { BookingNotFoundError, isBookingNotFoundStatus } from "@/lib/bookingError";
 
 export interface GetEventsPayload {
   search_text?: string;
@@ -203,6 +204,7 @@ export const getBookingDetail = async (payload: BookingDetailPayload) => {
   const res = await getBookingDetailAction(payload);
   if (res.status !== "OK") {
     if (res.code === "UNAUTHENTICATED") throw new UnauthenticatedError(res.message);
+    if (isBookingNotFoundStatus(res.httpStatus)) throw new BookingNotFoundError(res.message);
     throw new Error(res.message || "Failed to fetch booking detail");
   }
   return res.data;

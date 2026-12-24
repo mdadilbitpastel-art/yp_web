@@ -2,11 +2,10 @@
 
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
-import { useQuery } from '@tanstack/react-query'
 import { useTheme } from '@/context/ThemeContext'
-import { ensureValidToken } from '@/lib/tokenManager'
-import { getBookingDetail } from '@/services/events.services'
-import { isUnauthenticatedError } from '@/lib/authError'
+import { useBookingDetail } from '@/app/hooks/useBookingDetail'
+import { getBookingStatusBadge, isFreeBooking as isFreeBookingRecord } from '@/lib/bookingStatus'
+import { authUrlWithCallback } from '@/lib/callbackUrl'
 import { toast } from 'react-toastify'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined'
@@ -70,22 +69,6 @@ const formatDateTime = (dateStr: string) => {
   })
 }
 
-const getBookingStatusColor = (status: string) => {
-  switch (status) {
-    case 'confirmed':
-      return { background: 'rgba(34, 197, 94, 0.15)', color: '#22C55E', label: 'Confirmed' }
-    case 'pending':
-      return { background: 'rgba(234, 179, 8, 0.15)', color: '#EAB308', label: 'Registration Started' }
-    case 'cancelled':
-      return { background: 'rgba(239, 68, 68, 0.15)', color: '#EF4444', label: 'Not Selected' }
-    case 'refunded':
-      return { background: 'rgba(139, 92, 246, 0.15)', color: '#8B5CF6', label: 'Refunded' }
-    default:
-      return { background: 'rgba(107, 114, 128, 0.15)', color: '#6B7280', label: status }
-  }
-}
-
-
 const getPaymentStatusStyle = (status: string) => {
   switch (status) {
     case 'completed':
@@ -107,21 +90,15 @@ export default function BookingDetailLayout({ bookingId }: Props) {
   const { resolvedTheme } = useTheme()
   const isLight = resolvedTheme === 'light'
 
-  const {
-    data: bookingResponse,
-    isLoading,
-    isError,
-    error,
-  } = useQuery({
-    queryKey: ['booking-detail', bookingId],
-    queryFn: async () => {
-      await ensureValidToken()
-      return getBookingDetail({ booking_id: bookingId })
-    },
-    enabled: !!bookingId,
-  })
+  const { booking, isLoading, problem, problemMessage, retry } = useBookingDetail(bookingId)
+  const isSignedOut = problem === 'signed_out'
+  const isUnavailable = problem === 'unavailable'
 
-  const booking = bookingResponse?.data
+  const goToMyBookings = () => {
+    // One-shot intent read by EventListing.
+    sessionStorage.setItem('events_active_tab', 'bookings')
+    router.push('/events')
+  }
 
   const bannerUrl = booking?.event?.banner_image_url
     ? booking.event.banner_image_url.startsWith('http')
@@ -145,10 +122,7 @@ export default function BookingDetailLayout({ bookingId }: Props) {
         {/* Header */}
         <div className={styles.event_details_header}>
           <button
-            onClick={() => {
-              sessionStorage.setItem('events_active_tab', 'bookings')
-              router.push('/events')
-            }}
+            onClick={goToMyBookings}
             className={styles.event_details_back_btn}
             style={{ color: isLight ? '#040F1F' : '#ffffff' }}
           >
@@ -166,18 +140,42 @@ export default function BookingDetailLayout({ bookingId }: Props) {
         {isLoading && <BookingDetailSkeleton />}
 
         {/* Error */}
-        {(isError || (!isLoading && !booking)) && (
+        {problem && (
           <div className={styles.event_details_error}>
-            <p style={{ color: isLight ? '#555' : '#a0aec0' }}>
-              {isError
-                ? isUnauthenticatedError(error)
-                  ? 'Please log in to your account to view your booking details.'
-                  : 'Failed to load booking details.'
-                : 'Booking not found.'}
+            <p style={{ color: isLight ? '#555' : '#a0aec0', textAlign: 'center' }}>
+              {isSignedOut
+                ? 'Please log in to your account to view your booking details.'
+                : isUnavailable
+                  ? `Your booking could not be loaded. ${problemMessage}`
+                  : 'Booking not found.'}
             </p>
+            {isUnavailable && (
+              <button onClick={retry} className={styles.event_details_back_to_events_btn}>
+                Try again
+              </button>
+            )}
+            {isSignedOut && (
+              <button
+                // Log in, then come back to this booking.
+                onClick={() => router.push(authUrlWithCallback('/auth?tab=login'))}
+                className={styles.event_details_back_to_events_btn}
+              >
+                Log in
+              </button>
+            )}
             <button
-              onClick={() => router.push('/events')}
+              // A signed-out visitor has no bookings list to go back to.
+              onClick={isSignedOut ? () => router.push('/events') : goToMyBookings}
               className={styles.event_details_back_to_events_btn}
+              style={
+                isSignedOut || isUnavailable
+                  ? {
+                      background: 'transparent',
+                      border: `1px solid ${isLight ? '#94a3b8' : 'rgba(160, 174, 192, 0.5)'}`,
+                      color: isLight ? '#040F1F' : '#ffffff',
+                    }
+                  : undefined
+              }
             >
               Back to Events
             </button>
@@ -187,8 +185,8 @@ export default function BookingDetailLayout({ bookingId }: Props) {
         {/* Content */}
         {booking && (() => {
           const paymentStatusStyle = getPaymentStatusStyle(booking.payment?.payment_status || '')
-          const isFreeBooking =
-            String(booking.event?.event_type_display || '').toLowerCase() === 'free'
+          const isFreeBooking = isFreeBookingRecord(booking)
+          const bookingStatusBadge = getBookingStatusBadge(booking.booking_status, isFreeBooking)
           const externalRegistrationUrl =
             booking.event?.external_registration_url ?? null
           const isSurveyMonkey = isSurveyMonkeyEvent({
@@ -395,11 +393,11 @@ export default function BookingDetailLayout({ bookingId }: Props) {
                           background:
                             isSurveyMonkey
                               ? provisionalDisplay.badgeBackground
-                              : getBookingStatusColor(booking.booking_status).background,
+                              : bookingStatusBadge.background,
                           color:
                             isSurveyMonkey
                               ? provisionalDisplay.badgeColor
-                              : getBookingStatusColor(booking.booking_status).color,
+                              : bookingStatusBadge.color,
                           border: isSurveyMonkey
                             ? `1px solid ${provisionalDisplay.badgeColor}`
                             : 'none',
@@ -411,7 +409,7 @@ export default function BookingDetailLayout({ bookingId }: Props) {
                           ? provisionalStatus === 'conditional_place'
                             ? 'Registration Started'
                             : provisionalDisplay.shortLabel
-                          : getBookingStatusColor(booking.booking_status).label}
+                          : bookingStatusBadge.label}
                       </span>
                     </div>
                     {isFreeBooking ? (

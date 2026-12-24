@@ -1,13 +1,17 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import Image from 'next/image'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { useQuery } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
 import { useTheme } from '@/context/ThemeContext'
-import { ensureValidToken } from '@/lib/tokenManager'
-import { getBookingDetail } from '@/services/events.services'
+import { useBookingDetail } from '@/app/hooks/useBookingDetail'
+import {
+  getConfirmationState,
+  hasNothingToPay,
+  isAwaitingConfirmation,
+  isFreeBooking as isFreeBookingRecord,
+} from '@/lib/bookingStatus'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
@@ -100,6 +104,89 @@ const getBookingStatusStyle = (status: string) => {
   }
 }
 
+type BannerTone = 'success' | 'warning' | 'danger' | 'neutral'
+
+const getBannerStyle = (tone: BannerTone, isLight: boolean) => {
+  switch (tone) {
+    case 'success':
+      return {
+        background: isLight ? '#f0fdf4' : 'rgba(34, 197, 94, 0.08)',
+        border: `1px solid ${isLight ? '#bbf7d0' : 'rgba(34, 197, 94, 0.2)'}`,
+      }
+    case 'warning':
+      return {
+        background: isLight ? '#fffbeb' : 'rgba(245, 158, 11, 0.08)',
+        border: `1px solid ${isLight ? '#fde68a' : 'rgba(245, 158, 11, 0.2)'}`,
+      }
+    case 'danger':
+      return {
+        background: isLight ? '#fef2f2' : 'rgba(239, 68, 68, 0.08)',
+        border: `1px solid ${isLight ? '#fecaca' : 'rgba(239, 68, 68, 0.2)'}`,
+      }
+    case 'neutral':
+      return {
+        background: isLight ? '#f9fafb' : 'rgba(107, 114, 128, 0.08)',
+        border: `1px solid ${isLight ? '#e5e7eb' : 'rgba(107, 114, 128, 0.2)'}`,
+      }
+  }
+}
+
+/** Full-page message when there is no booking to show. */
+function NoBookingMessage({
+  title,
+  message,
+  onRetry,
+}: {
+  title: string
+  message: string
+  onRetry?: () => void
+}) {
+  const router = useRouter()
+  const { resolvedTheme } = useTheme()
+  const isLight = resolvedTheme === 'light'
+
+  return (
+    <div className='container mx-auto px-4'>
+      <div className={styles.event_details_page}>
+        <div style={{ textAlign: 'center', padding: '60px 20px' }}>
+          <ErrorOutlineIcon style={{ fontSize: 64, color: '#ef4444' }} />
+          <h2 style={{ color: isLight ? '#040F1F' : '#ffffff', marginTop: 16 }}>{title}</h2>
+          <p style={{ color: isLight ? '#555' : '#a0aec0', marginTop: 8 }}>{message}</p>
+          {onRetry && (
+            <button
+              onClick={onRetry}
+              className={styles.ed_book_now_btn}
+              style={{ width: 'auto', margin: '24px auto 0', padding: '0 32px', whiteSpace: 'nowrap' }}
+            >
+              Try again
+            </button>
+          )}
+          {/* The class is a fixed-width flex button: text-align does not centre
+              it, and 140px is too narrow for this label plus the padding. */}
+          <button
+            onClick={() => router.push('/events')}
+            className={styles.ed_book_now_btn}
+            style={{
+              width: 'auto',
+              margin: `${onRetry ? 12 : 24}px auto 0`,
+              padding: '0 32px',
+              whiteSpace: 'nowrap',
+              // Second choice next to "Try again".
+              ...(onRetry && {
+                background: 'transparent',
+                border: `1px solid ${isLight ? '#94a3b8' : 'rgba(160, 174, 192, 0.5)'}`,
+                color: isLight ? '#040F1F' : '#ffffff',
+              }),
+            }}
+          >
+            Browse Events
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function BookingConfirmation() {
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -110,23 +197,15 @@ export default function BookingConfirmation() {
   const externalRegistrationUrl = searchParams.get('external_registration_url')
   const isFreeEvent = searchParams.get('is_free') === '1'
 
-  const { data: bookingResponse, isLoading, isError } = useQuery({
-    queryKey: ['booking-detail', bookingId],
-    queryFn: async () => {
-      await ensureValidToken()
-      return getBookingDetail({ booking_id: bookingId! })
-    },
-    enabled: !!bookingId,
-    refetchInterval: (query) => {
-      const data = query.state.data
-      if (data?.data?.payment?.payment_status === 'pending') {
-        return 3000
-      }
-      return false
-    },
+  const { booking, isLoading, problem, problemMessage, retry } = useBookingDetail(bookingId, {
+    pollWhile: (latest) =>
+      isAwaitingConfirmation(
+        getConfirmationState(latest, isFreeEvent || isFreeBookingRecord(latest)),
+      ),
   })
 
-  const booking = bookingResponse?.data
+  const isFreeBooking = isFreeEvent || isFreeBookingRecord(booking)
+  const confirmationState = booking ? getConfirmationState(booking, isFreeBooking) : null
 
   const isSurveyMonkey = isSurveyMonkeyEvent({
     external_registration_url: externalRegistrationUrl,
@@ -142,17 +221,10 @@ export default function BookingConfirmation() {
       toastShown.current = true
       return
     }
-    if (booking.booking_status !== 'confirmed') return
-    if (isFreeEvent) {
-      toast.success('Registration Confirmed!')
-      toastShown.current = true
-      return
-    }
-    if (booking.payment?.payment_status === 'completed') {
-      toast.success('Booking Confirmed!')
-      toastShown.current = true
-    }
-  }, [booking, isFreeEvent, isSurveyMonkey])
+    if (confirmationState !== 'confirmed') return
+    toast.success(isFreeBooking ? 'Registration Confirmed!' : 'Booking Confirmed!')
+    toastShown.current = true
+  }, [booking, confirmationState, isFreeBooking, isSurveyMonkey])
 
   // The paid- and free-event flows now redirect the current tab to the
   // external registration URL directly from their own components (so the
@@ -161,18 +233,23 @@ export default function BookingConfirmation() {
   // auto-open here — the inline "Open it here →" link remains as a manual
   // escape hatch for the edge cases.
 
-  const getStatusDisplay = () => {
+  const getStatusDisplay = (): {
+    icon: ReactNode
+    title: string
+    subtitle: string
+    tone: BannerTone
+  } | null => {
     if (!booking) return null
-    const paymentStatus = booking.payment?.payment_status
-    const bookingStatus = booking.booking_status
+    const greenTick = <CheckCircleOutlineIcon style={{ fontSize: 48, color: '#22c55e' }} />
 
     if (isSurveyMonkey) {
-      const provisional = mapToProvisionalStatus(bookingStatus)
+      const provisional = mapToProvisionalStatus(booking.booking_status)
       if (provisional === 'confirmed') {
         return {
-          icon: <CheckCircleOutlineIcon style={{ fontSize: 48, color: '#22c55e' }} />,
+          icon: greenTick,
           title: 'Confirmed',
           subtitle: 'Your place has been confirmed. Please check your email for event instructions.',
+          tone: 'success',
         }
       }
       if (provisional === 'not_selected') {
@@ -180,13 +257,7 @@ export default function BookingConfirmation() {
           icon: <ErrorOutlineIcon style={{ fontSize: 48, color: '#6b7280' }} />,
           title: 'Not selected',
           subtitle: 'You were not allocated a place for this event.',
-        }
-      }
-      if (provisional === 'cancelled') {
-        return {
-          icon: <ErrorOutlineIcon style={{ fontSize: 48, color: '#ef4444' }} />,
-          title: 'Cancelled',
-          subtitle: 'This registration has been cancelled.',
+          tone: 'neutral',
         }
       }
       return {
@@ -194,216 +265,134 @@ export default function BookingConfirmation() {
         title: 'Registration started',
         subtitle:
           'Your place is not confirmed yet. Please complete the SurveyMonkey form. Young Professionals will review your submission and email you separately if your place is confirmed.',
+        tone: 'warning',
       }
     }
 
-    if (isFreeEvent && bookingStatus === 'confirmed') {
-      return {
-        icon: <CheckCircleOutlineIcon style={{ fontSize: 48, color: '#22c55e' }} />,
-        title: 'Registration Confirmed!',
-        subtitle: 'You are registered for this free event.',
-      }
-    }
-
-    if (paymentStatus === 'completed' && bookingStatus === 'confirmed') {
-      return {
-        icon: <CheckCircleOutlineIcon style={{ fontSize: 48, color: '#22c55e' }} />,
-        title: 'Booking Confirmed!',
-        subtitle: 'Your payment was successful and your booking is confirmed.',
-      }
-    }
-    if (paymentStatus === 'pending') {
-      return {
-        icon: <HourglassEmptyIcon style={{ fontSize: 48, color: '#f59e0b' }} />,
-        title: 'Payment Processing',
-        subtitle: 'Your payment is being processed. This page will update automatically.',
-      }
-    }
-    if (paymentStatus === 'failed' || bookingStatus === 'cancelled') {
-      return {
-        icon: <ErrorOutlineIcon style={{ fontSize: 48, color: '#ef4444' }} />,
-        title: 'Payment Failed',
-        subtitle: booking.payment?.failure_reason || 'Your payment could not be processed.',
-      }
-    }
-    if (paymentStatus === 'refunded' || bookingStatus === 'refunded') {
-      return {
-        icon: <ErrorOutlineIcon style={{ fontSize: 48, color: '#6b7280' }} />,
-        title: 'Booking Refunded',
-        subtitle: 'This booking has been cancelled and refunded.',
-      }
-    }
-    return {
-      icon: <HourglassEmptyIcon style={{ fontSize: 48, color: '#f59e0b' }} />,
-      title: 'Processing...',
-      subtitle: 'Please wait while we confirm your booking.',
+    switch (confirmationState) {
+      case 'confirmed':
+        if (isFreeBooking) {
+          return {
+            icon: greenTick,
+            title: 'Registration Confirmed!',
+            subtitle: 'You are registered for this free event.',
+            tone: 'success',
+          }
+        }
+        return {
+          icon: greenTick,
+          title: 'Booking Confirmed!',
+          subtitle: hasNothingToPay(booking)
+            ? 'Your booking is confirmed. There was nothing to pay.'
+            : 'Your payment was successful and your booking is confirmed.',
+          tone: 'success',
+        }
+      case 'registration_started':
+        return {
+          icon: <HourglassEmptyIcon style={{ fontSize: 48, color: '#B45309' }} />,
+          title: 'Registration started',
+          subtitle:
+            'Your place is not confirmed yet. We will email you separately if your place is confirmed.',
+          tone: 'warning',
+        }
+      case 'not_selected':
+        return {
+          icon: <ErrorOutlineIcon style={{ fontSize: 48, color: '#6b7280' }} />,
+          title: 'Not selected',
+          subtitle: 'You were not allocated a place for this event.',
+          tone: 'neutral',
+        }
+      case 'payment_processing':
+        return {
+          icon: <HourglassEmptyIcon style={{ fontSize: 48, color: '#f59e0b' }} />,
+          title: 'Payment Processing',
+          subtitle: 'Your payment is being processed. This page will update automatically.',
+          tone: 'warning',
+        }
+      case 'failed':
+        return {
+          icon: <ErrorOutlineIcon style={{ fontSize: 48, color: '#ef4444' }} />,
+          title: 'Payment Failed',
+          subtitle: booking.payment?.failure_reason || 'Your payment could not be processed.',
+          tone: 'danger',
+        }
+      case 'refunded':
+        return {
+          icon: <ErrorOutlineIcon style={{ fontSize: 48, color: '#6b7280' }} />,
+          title: 'Booking Refunded',
+          subtitle: 'This booking has been cancelled and refunded.',
+          tone: 'neutral',
+        }
+      default:
+        return {
+          icon: <HourglassEmptyIcon style={{ fontSize: 48, color: '#f59e0b' }} />,
+          title: 'Processing...',
+          subtitle: 'Please wait while we confirm your booking.',
+          tone: 'warning',
+        }
     }
   }
 
   if (!bookingId) {
-    return (
-      <div className='container mx-auto px-4'>
-        <div className={styles.event_details_page}>
-          <div style={{ textAlign: 'center', padding: '60px 20px' }}>
-            <ErrorOutlineIcon style={{ fontSize: 64, color: '#ef4444' }} />
-            <h2 style={{ color: isLight ? '#040F1F' : '#ffffff', marginTop: 16 }}>
-              Invalid Booking
-            </h2>
-            <p style={{ color: isLight ? '#555' : '#a0aec0', marginTop: 8 }}>
-              No booking ID was provided.
-            </p>
-            <button
-              onClick={() => router.push('/events')}
-              className={styles.ed_book_now_btn}
-              style={{ marginTop: 24, padding: '0 32px' }}
-            >
-              Browse Events
-            </button>
-          </div>
-        </div>
-      </div>
-    )
+    return <NoBookingMessage title='Invalid Booking' message='No booking ID was provided.' />
   }
 
+  // Neutral on purpose: until the booking is loaded nothing is known about it
+  // (wrong link, nothing paid, payment failed), so no success message here.
   if (isLoading) {
-    if (isFreeEvent) {
-      return (
-        <div className='container mx-auto px-4'>
-          <div className={styles.event_details_page}>
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                padding: '60px 20px',
-              }}
-            >
-              <div className='w-10 h-10 border-4 border-gray-300 border-t-blue-500 rounded-full animate-spin' />
-              <p
-                style={{
-                  color: isLight ? '#555' : '#a0aec0',
-                  marginTop: 16,
-                  fontSize: 14,
-                  fontFamily: "'DM Sans', sans-serif",
-                }}
-              >
-                Loading booking details...
-              </p>
-            </div>
-          </div>
-        </div>
-      )
-    }
     return (
       <div className='container mx-auto px-4'>
         <div className={styles.event_details_page}>
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '60px 20px' }}>
-            {/* Animated Tick */}
-            <div
+          <div
+            role='status'
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              padding: '60px 20px',
+            }}
+          >
+            <div className='w-10 h-10 border-4 border-gray-300 border-t-blue-500 rounded-full animate-spin' />
+            <p
               style={{
-                width: 72,
-                height: 72,
-                borderRadius: '50%',
-                background: 'rgba(34, 197, 94, 0.12)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
+                color: isLight ? '#555' : '#a0aec0',
+                marginTop: 16,
+                fontSize: 14,
+                fontFamily: "'DM Sans', sans-serif",
               }}
             >
-              <svg
-                width="40"
-                height="40"
-                viewBox="0 0 52 52"
-                style={{ overflow: 'visible' }}
-              >
-                <circle
-                  cx="26"
-                  cy="26"
-                  r="24"
-                  fill="none"
-                  stroke="#22c55e"
-                  strokeWidth="3"
-                  strokeDasharray="150"
-                  strokeDashoffset="150"
-                  strokeLinecap="round"
-                  style={{
-                    animation: 'confirmCircle 0.6s ease forwards',
-                  }}
-                />
-                <path
-                  d="M14 27l8 8 16-16"
-                  fill="none"
-                  stroke="#22c55e"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeDasharray="50"
-                  strokeDashoffset="50"
-                  style={{
-                    animation: 'confirmTick 0.4s ease forwards 0.5s',
-                  }}
-                />
-              </svg>
-            </div>
-            <h3
-              style={{
-                marginTop: 20,
-                fontSize: 18,
-                fontWeight: 700,
-                color: isLight ? '#040F1F' : '#ffffff',
-                fontFamily: "'Plus Jakarta Sans', sans-serif",
-              }}
-            >
-              Payment Successful!
-            </h3>
-            <p style={{ color: isLight ? '#555' : '#a0aec0', marginTop: 8, fontSize: 14 }}>
-              {/* Loading your booking details... */}
+              Loading booking details...
             </p>
-            <style>{`
-              @keyframes confirmCircle {
-                to { stroke-dashoffset: 0; }
-              }
-              @keyframes confirmTick {
-                to { stroke-dashoffset: 0; }
-              }
-            `}</style>
           </div>
         </div>
       </div>
     )
   }
 
-  if (isError || !booking) {
+  // This page opens right after booking: a slow backend or a lost connection must
+  // not tell the user that the booking does not exist.
+  if (problem === 'unavailable') {
     return (
-      <div className='container mx-auto px-4'>
-        <div className={styles.event_details_page}>
-          <div style={{ textAlign: 'center', padding: '60px 20px' }}>
-            <ErrorOutlineIcon style={{ fontSize: 64, color: '#ef4444' }} />
-            <h2 style={{ color: isLight ? '#040F1F' : '#ffffff', marginTop: 16 }}>
-              Booking Not Found
-            </h2>
-            <p style={{ color: isLight ? '#555' : '#a0aec0', marginTop: 8 }}>
-              We could not find this booking. It may have expired.
-            </p>
-            <button
-              onClick={() => router.push('/events')}
-              className={styles.ed_book_now_btn}
-              style={{ marginTop: 24, padding: '0 32px' }}
-            >
-              Browse Events
-            </button>
-          </div>
-        </div>
-      </div>
+      <NoBookingMessage
+        title='Your booking could not be loaded'
+        message={problemMessage}
+        onRetry={retry}
+      />
+    )
+  }
+
+  if (!booking) {
+    return (
+      <NoBookingMessage
+        title='Booking Not Found'
+        message='We could not find this booking. It may have expired.'
+      />
     )
   }
 
   const status = getStatusDisplay()
   const paymentStatusStyle = getPaymentStatusStyle(booking.payment?.payment_status || '')
   const bookingStatusStyle = getBookingStatusStyle(booking.booking_status)
-  const isFreeBooking =
-    isFreeEvent ||
-    String(booking.event?.event_type_display || '').toLowerCase() === 'free'
   const provisionalStatus = mapToProvisionalStatus(booking.booking_status)
   const provisionalDisplay = getProvisionalStatusDisplay(provisionalStatus)
   const showProvisionalBanner =
@@ -456,24 +445,7 @@ export default function BookingConfirmation() {
               marginBottom: 24,
               padding: '16px 20px',
               borderRadius: 16,
-              background: isLight ? '#f0fdf4' : 'rgba(34, 197, 94, 0.08)',
-              border: `1px solid ${isLight ? '#bbf7d0' : 'rgba(34, 197, 94, 0.2)'}`,
-              ...(showProvisionalBanner && {
-                background: isLight ? '#FEF3C7' : 'rgba(245, 158, 11, 0.12)',
-                border: `1px solid ${isLight ? '#FDE68A' : 'rgba(245, 158, 11, 0.3)'}`,
-              }),
-              ...(booking.payment?.payment_status === 'pending' && {
-                background: isLight ? '#fffbeb' : 'rgba(245, 158, 11, 0.08)',
-                border: `1px solid ${isLight ? '#fde68a' : 'rgba(245, 158, 11, 0.2)'}`,
-              }),
-              ...(booking.payment?.payment_status === 'failed' && {
-                background: isLight ? '#fef2f2' : 'rgba(239, 68, 68, 0.08)',
-                border: `1px solid ${isLight ? '#fecaca' : 'rgba(239, 68, 68, 0.2)'}`,
-              }),
-              ...((booking.payment?.payment_status === 'refunded' || booking.booking_status === 'refunded') && {
-                background: isLight ? '#f9fafb' : 'rgba(107, 114, 128, 0.08)',
-                border: `1px solid ${isLight ? '#e5e7eb' : 'rgba(107, 114, 128, 0.2)'}`,
-              }),
+              ...getBannerStyle(status?.tone ?? 'neutral', isLight),
             }}
           >
             {status?.icon}
@@ -935,6 +907,8 @@ export default function BookingConfirmation() {
                     </div>
                   )
                 ) : (
+                  // A £0.00 booking has no payment to report on.
+                  !(hasNothingToPay(booking) && !booking.payment) && (
                   <div
                     style={{
                       display: 'flex',
@@ -966,6 +940,7 @@ export default function BookingConfirmation() {
                       {paymentStatusStyle.label}
                     </span>
                   </div>
+                  )
                 )}
               </div>
 

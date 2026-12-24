@@ -46,6 +46,8 @@ export interface ApiResult<T> {
   status: "OK" | "ERROR";
   code?: string;
   message?: string;
+  /** HTTP status of a backend refusal; not set when the backend was not reached. */
+  httpStatus?: number;
   data: T | null;
 }
 
@@ -319,7 +321,7 @@ async function call<T>(
     return { status: "ERROR", code: "UNAUTHENTICATED", message, data: null };
   }
 
-  return { status: "ERROR", message, data: null };
+  return { status: "ERROR", message, httpStatus: res.status, data: null };
 }
 
 export const api = {

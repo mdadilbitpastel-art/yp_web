@@ -20,6 +20,9 @@ import { useListingPreserve } from '@/app/hooks/useListingPreserve'
 import { useListingState } from '@/app/hooks/useListingState'
 import { IoCalendarOutline } from 'react-icons/io5'
 import EmptyStateIcon from '@/components/commonUI/EmptyStateIcon'
+import { isUnauthenticatedError } from '@/lib/authError'
+import { isNetworkError, NO_INTERNET_MESSAGE } from '@/lib/networkError'
+import { blockIfOffline } from '@/lib/offlineToast'
 import { useFitEmptyState } from '@/app/hooks/useFitEmptyState'
 
 type EventTab = 'all' | 'bookings'
@@ -30,13 +33,23 @@ const EventListing = () => {
   // Empty-state block sized to fit the window (no scroll on an empty page).
   const fitEmptyRef = useFitEmptyState<HTMLDivElement>()
   const queryClient = useQueryClient()
-  const { data: hasSession } = useHasSession()
+  const {
+    data: hasSession,
+    error: sessionCheckError,
+    isError: sessionCheckFailed,
+    isPaused: sessionCheckPaused,
+    refetch: recheckSession,
+  } = useHasSession()
 
   // Scroll restoration. Hook saves on scroll (throttled) and restores on
   // mount. saveBeforeNavigate is called inside any handler that triggers
   // a router.push (e.g. detail navigation) so the latest scrollY is
   // captured even between throttle ticks.
-  const { saveBeforeNavigate, setScrollContainer } = useListingPreserve('event-list')
+  const { saveBeforeNavigate, setScrollContainer } = useListingPreserve(
+    'event-list',
+    // A reload starts at the top, like the tab, search and filters do.
+    { resetOnReload: true },
+  )
 
   // Persist UI state across back-navigation from /events/<id>.
   const [persisted, setPersisted] = useListingState('event-list', {
@@ -89,8 +102,6 @@ const EventListing = () => {
   // applied to the other tab's list/query while the 500ms timer catches up.
   const debouncedAllSearch = useDebounce(searchByTab.all ?? '', 500)
   const debouncedBookingsSearch = useDebounce(searchByTab.bookings ?? '', 500)
-  const debouncedSearch =
-    activeTab === 'all' ? debouncedAllSearch : debouncedBookingsSearch
   const observerTarget = useRef<HTMLDivElement>(null)
 
   const arrayToCommaSeparatedString = (arr: string[]): string | undefined => {
@@ -147,7 +158,10 @@ const EventListing = () => {
   /* ---------------- MY BOOKINGS (fetch all, filter client-side) ---------------- */
   const {
     data: bookingsRawData,
-    isLoading: bookingsLoading,
+    error: bookingsError,
+    isError: bookingsRequestFailed,
+    isPaused: bookingsPaused,
+    refetch: refetchBookings,
   } = useQuery({
     queryKey: ['my-bookings-all'],
     queryFn: () => getMyBookings({ limit: 10000, page: 1 }),
@@ -156,6 +170,29 @@ const EventListing = () => {
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
   })
+
+  // "No bookings yet" may only show once we KNOW there are none: not while the
+  // session check or the list is on its way, and not when either one failed or
+  // is paused because the browser is offline.
+  const isSignedOut = hasSession === false || isUnauthenticatedError(bookingsError)
+  const bookingsUnknown = !bookingsRawData && !isSignedOut
+  const bookingsFailed =
+    bookingsUnknown &&
+    (hasSession === undefined
+      ? sessionCheckFailed || sessionCheckPaused
+      : bookingsRequestFailed || bookingsPaused)
+  const bookingsErrorText =
+    sessionCheckPaused || bookingsPaused || isNetworkError(bookingsError ?? sessionCheckError)
+      ? NO_INTERNET_MESSAGE
+      : 'Something went wrong. Please try again.'
+  const bookingsLoading = bookingsUnknown && !bookingsFailed
+
+  const retryBookings = () => {
+    if (blockIfOffline()) return
+    // The list loads by itself once the session check says "logged in".
+    if (hasSession === undefined) void recheckSession()
+    else void refetchBookings()
+  }
 
   /* ---------------- EVENTS COUNT (fetched on mount for sidebar) -------- */
   const { data: eventsCountData } = useQuery({
@@ -210,31 +247,6 @@ const EventListing = () => {
 
   const totalEventsCount = eventsData?.pages?.[0]?.data?.total_count
     ?? eventsCountData?.data?.total_count
-    ?? 0
-
-  const upcomingBookingsCount = useMemo(() => {
-    const raw = bookingsRawData?.data?.bookings || bookingsRawData?.data?.result
-    if (!Array.isArray(raw)) return null
-    const startOfToday = new Date()
-    startOfToday.setHours(0, 0, 0, 0)
-    return raw.filter((booking: any) => {
-      const event = booking.event || booking
-      const eventDateStr = event.end_datetime || event.start_datetime
-      if (!eventDateStr) return true
-      const eventDate = new Date(eventDateStr)
-      if (isNaN(eventDate.getTime())) return true
-      return eventDate.getTime() >= startOfToday.getTime()
-    }).length
-  }, [bookingsRawData])
-
-  // Placeholder — recomputed below once `allBookings` (the filtered list) is
-  // available, so the sidebar "My Bookings (n)" matches what's actually
-  // rendered (e.g. 0 when filters yield no results).
-  let totalBookingsCount: number =
-    upcomingBookingsCount
-    ?? bookingsRawData?.data?.total_count
-    ?? bookingsCountData?.data?.total_count
-    ?? bookingsCountData?.total_count
     ?? 0
 
   /* ---------------- CLIENT-SIDE SEARCH & FILTER FOR BOOKINGS ---------------- */
@@ -322,10 +334,23 @@ const EventListing = () => {
     return filtered
   }, [bookingsRawData, debouncedBookingsSearch, selectedFilters, sortBy])
 
-  // Sidebar count must reflect what's actually rendered, so when a search /
-  // filter / sort drops the bookings to 0 the badge shows 0 instead of the
-  // stale raw upcoming count.
-  totalBookingsCount = Array.isArray(allBookings) ? allBookings.length : totalBookingsCount
+  // Sidebar "My Bookings (n)". On that tab: the cards on screen. On All Events
+  // the search and filters belong to the events, so n is every booking the user
+  // has. `null` = not known yet (or it could not be loaded): no number shown.
+  const rawBookings = bookingsRawData?.data?.bookings || bookingsRawData?.data?.result
+  const myBookingsCount: number | null = isSignedOut
+    ? 0
+    : activeTab === 'bookings' && bookingsRawData
+      ? allBookings.length
+      : Array.isArray(rawBookings)
+        ? rawBookings.length
+        : bookingsRawData?.data?.total_count
+          ?? bookingsCountData?.data?.total_count
+          ?? bookingsCountData?.total_count
+          ?? null
+
+  const hasBookingFilters = Object.values(selectedFilters).some(values => values.length > 0)
+  const isNarrowingBookings = debouncedBookingsSearch.trim() !== '' || hasBookingFilters
 
   /* ---------------- INTERSECTION OBSERVER FOR INFINITE SCROLL (All Events only) ---------------- */
   useEffect(() => {
@@ -432,7 +457,7 @@ const EventListing = () => {
                         isLight
                           ? activeTab === 'all'
                             ? { fontWeight: 600, color: '#040F1F' }
-                            : { color: '#888888' }
+                            : { color: '#5F6875' }
                           : undefined
                       }
                     >
@@ -447,11 +472,11 @@ const EventListing = () => {
                         isLight
                           ? activeTab === 'bookings'
                             ? { fontWeight: 600, color: '#040F1F' }
-                            : { color: '#888888' }
+                            : { color: '#5F6875' }
                           : undefined
                       }
                     >
-                      My Bookings ({totalBookingsCount})
+                      My Bookings{myBookingsCount === null ? '' : ` (${myBookingsCount})`}
                     </button>
                   </>
                 )}
@@ -652,19 +677,43 @@ const EventListing = () => {
                   </>
                 ) : (
                   <>
-                    {allBookings.length === 0 ? (
+                    {bookingsFailed ? (
+                      <div ref={fitEmptyRef} className='flex items-center justify-center' style={{ width: '100%' }}>
+                        <div role='alert' className='text-center' style={{ display: 'flex', alignItems: 'center', flexDirection: 'column', gap: '2px' }}>
+                          <EmptyStateIcon icon={IoCalendarOutline} />
+                          <p style={{ color: isLight ? '#040F1F' : '#fff', margin: 0, fontWeight: '600' }}>
+                            Your bookings could not be loaded
+                          </p>
+                          <p style={{ color: isLight ? '#555' : 'rgb(144 161 185)', margin: 0, fontSize: '12px' }}>
+                            {bookingsErrorText}
+                          </p>
+                          <button
+                            type='button'
+                            onClick={retryBookings}
+                            className={styles.event_details_back_to_events_btn}
+                            style={{ marginTop: 12 }}
+                          >
+                            Try again
+                          </button>
+                        </div>
+                      </div>
+                    ) : allBookings.length === 0 ? (
                       <div ref={fitEmptyRef} className='flex items-center justify-center' style={{ width: '100%' }}>
                         {/* div, not p: the icon circle is a div (invalid inside <p>). */}
                         <div className='text-center' style={{ display: 'flex', alignItems: 'center', flexDirection: 'column', gap: '2px' }}>
                           {/* Same gradient-circle icon as the mobile app. */}
                           <EmptyStateIcon icon={IoCalendarOutline} />
                           {/* Title + subtitle text as in the mobile app. */}
-                          {/* Searching (same debounced value that filters the list) vs no bookings at all. */}
+                          {/* Search / filters without a match vs no bookings at all. */}
                           <p style={{ color: isLight ? '#040F1F' : '#fff', margin: 0, fontWeight: '600' }}>
-                            {debouncedSearch.trim() ? 'No bookings found' : 'No bookings yet'}
+                            {isNarrowingBookings ? 'No bookings found' : 'No bookings yet'}
                           </p>
                           <p style={{ color: isLight ? '#555' : 'rgb(144 161 185)', margin: 0, fontSize: '12px' }}>
-                            {debouncedSearch.trim() ? 'Try adjusting your search' : 'Events you book will appear here'}
+                            {!isNarrowingBookings
+                              ? 'Events you book will appear here'
+                              : hasBookingFilters
+                                ? 'Try adjusting your search or filters'
+                                : 'Try adjusting your search'}
                           </p>
                         </div>
                       </div>

@@ -1,10 +1,12 @@
 'use client'
 
+import { useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import styles from '@/moduleCss/events.module.css'
 import { useTheme } from '@/context/ThemeContext'
 import EventDefaultImage from '../../../public/images/DummyEvent.svg'
+import { getBookingStatusBadge } from '@/lib/bookingStatus'
 import { InitialAvatar } from '../commonUI/InitialAvatar'
 import {
   isSurveyMonkeyEvent,
@@ -107,8 +109,17 @@ const EventCard = ({
     event_type_display,
   })
 
-  const displayPrice = offer_price ? parseFloat(offer_price) : parseFloat(list_price)
-  const originalPrice = offer_price ? parseFloat(list_price) : null
+  // A booking card shows what the user pays for ALL seats. A 100% coupon makes
+  // that 0, which is still an amount, not "no price".
+  const hasOffer = bookingId
+    ? offer_price !== null && offer_price !== undefined && offer_price !== ''
+    : !!offer_price
+  const displayPrice = parseFloat(String(hasOffer ? offer_price : list_price))
+  // The crossed-out price must cover the same seats and only makes sense when
+  // it is higher than what is paid.
+  const fullPrice = parseFloat(list_price) * (bookingId ? numSeats || 1 : 1)
+  const originalPrice =
+    hasOffer && (!bookingId || fullPrice > displayPrice) ? fullPrice : null
   const isFree = pricing_type === 'free' || (!bookingId && displayPrice === 0)
   const displayLocation = location || platform_name || 'Online'
 
@@ -128,6 +139,11 @@ const EventCard = ({
     }
   }
 
+  // Remembers WHICH image failed, so a new URL gets its own try.
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
+
+  const statusBadge = getBookingStatusBadge(bookingStatus, pricing_type === 'free')
+
   const handleCardClick = () => {
     onBeforeNavigate?.()
     if (bookingId) {
@@ -140,17 +156,14 @@ const EventCard = ({
   return (
     <div className={styles.event_card} onClick={handleCardClick} style={{ cursor: 'pointer', position: 'relative' }}>
       <div className={styles.event_card_image_wrapper}>
-        {imageUrl ? (
+        {imageUrl && imageUrl !== failedImageUrl ? (
           <Image
             src={imageUrl}
             alt={title}
             fill
             unoptimized
             className={styles.event_card_image}
-            onError={(e) => {
-              const target = e.currentTarget as HTMLImageElement
-              target.style.display = 'none'
-            }}
+            onError={() => setFailedImageUrl(imageUrl)}
           />
         ) : (
           <InitialAvatar
@@ -263,28 +276,12 @@ const EventCard = ({
                   textTransform: 'capitalize',
                   letterSpacing: 0.5,
                   fontFamily: "'Plus Jakarta Sans', sans-serif",
-                  ...(bookingStatus === 'confirmed'
-                    ? { background: 'rgba(34, 197, 94, 0.15)', color: '#22C55E', border: '1px solid #22C55E' }
-                    : bookingStatus === 'pending'
-                    ? { background: 'rgba(234, 179, 8, 0.15)', color: '#EAB308', border: '1px solid #EAB308' }
-                    : bookingStatus === 'cancelled'
-                    ? { background: 'rgba(239, 68, 68, 0.15)', color: '#EF4444', border: '1px solid #EF4444' }
-                    : bookingStatus === 'refunded'
-                    ? { background: 'rgba(139, 92, 246, 0.15)', color: '#8B5CF6', border: '1px solid #8B5CF6' }
-                    : { background: 'rgba(107, 114, 128, 0.15)', color: '#6B7280', border: '1px solid #6B7280' }),
+                  background: statusBadge.background,
+                  color: statusBadge.color,
+                  border: `1px solid ${statusBadge.color}`,
                 }}
               >
-                {bookingStatus === 'confirmed'
-                  ? pricing_type === 'free'
-                    ? 'Confirmed'
-                    : 'Booked'
-                  : bookingStatus === 'pending'
-                    ? pricing_type === 'free'
-                      ? 'Registration Started'
-                      : 'Pending'
-                    : bookingStatus === 'cancelled'
-                      ? 'Not Selected'
-                      : bookingStatus}
+                {statusBadge.label}
               </span>
             )
           })()}
@@ -313,7 +310,7 @@ const EventCard = ({
                 ? formatDate(start_datetime)
                 : `${formatDate(start_datetime)}`}
           </span>
-          {bookingId && numSeats && (
+          {bookingId && !!numSeats && (
             <>
               <span style={{ color: isLight ? '#d1d5db' : '#4a5568', margin: '0 4px' }}>&bull;</span>
               <svg
