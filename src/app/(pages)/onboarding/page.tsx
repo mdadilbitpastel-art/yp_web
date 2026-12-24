@@ -30,7 +30,7 @@ import AuthBackground from "@/components/authentication/AuthBackground";
 import AuthCard from "@/components/authentication/AuthCard";
 import OnboardingSkeleton from "@/components/commonUI/loaders/skeletons/OnboardingSkeleton";
 import CustomSelectDropdown from "../../../components/commonUI/Dropdown";
-import { Calendar } from "@/components/ui/calendar";
+import { DatePicker } from "@/components/profile/DatePicker";
 import schoolsData from "@/data/schools.json";
 import courseData from "@/data/courses.json";
 import locationData from "@/data/locations.json";
@@ -53,6 +53,7 @@ import { useUserProfile } from "@/app/hooks/useUserProfile";
 import { useHasSession } from "@/app/hooks/useHasSession";
 
 import { createProfile, checkPhoneAvailability } from "@/services/profile.services";
+import { format } from "date-fns";
 import { is } from "date-fns/locale";
 // import { uploadProfileImage } from "@/services/profile.services";
 import Tooltip from "@/components/commonUI/ToolTip";
@@ -151,8 +152,6 @@ export default function StepperForm() {
     today.getMonth(),
     today.getDate(),
   );
-
-  const [displayMonth, setDisplayMonth] = useState<Date>(maxDobDate);
 
   const [location, setLocation] = useState("");
   const [institution, setInstitution] = useState("");
@@ -298,15 +297,6 @@ export default function StepperForm() {
   const [isCheckingPhone, setIsCheckingPhone] = useState(false);
   const onboardingRootRef = useRef<HTMLFormElement | null>(null);
 
-  const [showCalendar, setShowCalendar] = useState(false);
-  const [calendarPosition, setCalendarPosition] = useState<"top" | "bottom">(
-    "bottom",
-  );
-  const calendarRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  const [selectedDate, setSelectedDate] = useState<Date | undefined>();
-
   // const [selected, setSelected] = useState<Option[]>([]);
 
   const [selected, setSelected] = useState<string[]>([]);
@@ -326,38 +316,6 @@ export default function StepperForm() {
   //   { value: "svelte", label: "Svelte" },
   //   { value: "nextjs", label: "Next.js" },
   // ];
-
-  const openCalendar = () => {
-    if (!inputRef.current) return;
-
-    const rect = inputRef.current.getBoundingClientRect();
-    const viewportHeight = window.innerHeight;
-    const spaceBelow = viewportHeight - rect.bottom;
-    const spaceAbove = rect.top;
-
-    // approx calendar height ~320px
-    if (spaceBelow < 320 && spaceAbove > spaceBelow) {
-      setCalendarPosition("top");
-    } else {
-      setCalendarPosition("bottom");
-    }
-
-    setShowCalendar(true);
-  };
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        calendarRef.current &&
-        !calendarRef.current.contains(event.target as Node)
-      ) {
-        setShowCalendar(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -629,11 +587,6 @@ export default function StepperForm() {
       ...(draft.education ?? {}),
     }));
 
-    if (draft.about?.dob) {
-      const restoredDob = parseLocalDate(draft.about.dob);
-      if (restoredDob) setSelectedDate(restoredDob);
-    }
-
     // Land on the step AFTER the last saved one (clamped to the final step).
     setCurrentStep(Math.min(savedStep + 1, steps.length - 1));
   }, []);
@@ -688,6 +641,10 @@ export default function StepperForm() {
         : startYearOptions,
     [formData.startYear, startYearOptions],
   );
+
+  // The form value is the only copy of the DOB, so the field, the calendar and
+  // the saved profile can never disagree.
+  const dobDate = useMemo(() => parseLocalDate(formData.dob), [formData.dob]);
 
   // Branch B (Taking a gap year / Finished education) year ranges:
   //  - Start Year: from birth year (derived from dob) up to current year
@@ -1254,7 +1211,6 @@ export default function StepperForm() {
     if (draftBelongsToAnotherUser) {
       clearOnboardingDraft();
       draftOwnerEmailRef.current = null;
-      setSelectedDate(undefined);
       setCurrentStep(0);
     } else if (!fullName && !email && !phone) {
       // Nothing resolved yet (session still loading) — leave the form alone.
@@ -1330,6 +1286,9 @@ export default function StepperForm() {
           onKeyDown={(e) => {
             if (e.key !== "Enter") return;
             const target = e.target as HTMLElement;
+            // React also bubbles keys from the DOB calendar, which is drawn
+            // outside the form: Enter on its month/year must not save the step.
+            if (!e.currentTarget.contains(target)) return;
             const tag = target.tagName;
             // Allow Enter inside textarea / contenteditable / buttons
             if (tag === "TEXTAREA" || tag === "BUTTON") return;
@@ -1588,137 +1547,48 @@ export default function StepperForm() {
                 {/* DOB & Gender */}
                 <div className="grid grid-cols-2 gap-2.5 mb-0">
                   <div className="relative form-input-custom">
-                    {/* Input */}
-                    <input
-                      ref={inputRef}
-                      type="text"
-                      readOnly
-                      value={
-                        selectedDate
-                          ? selectedDate
-                              .toLocaleDateString("en-GB")
-                              .replaceAll("/", "-")
-                          : ""
+                    {/* Same picker as the DOB field of the profile editor. */}
+                    <DatePicker
+                      value={dobDate}
+                      onChange={(date) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          dob: date ? format(date, "yyyy-MM-dd") : "",
+                        }))
                       }
                       placeholder="DOB"
-                      onClick={openCalendar}
-                      className="w-full pl-6 pr-8 py-3 border-2 rounded-xl cursor-pointer"
+                      minDate={DOB_MIN_DATE}
+                      maxDate={maxDobDate}
+                      className="onboarding-dob-trigger"
                     />
 
-                    {/* Calendar */}
-                    {showCalendar && (
-                      <div
-                        ref={calendarRef}
-                        className={`absolute z-50 dropdowm-select-bg text-white overflow-hidden
-                              ${
-                                calendarPosition === "top"
-                                  ? "bottom-full mb-2"
-                                  : "top-full mt-2"
-                              }
-                            `}
+                    {/* Zero-size anchor at the middle of the field's right edge:
+                        the info icon sits inside the field, after the clear (x). */}
+                    <div className="absolute right-0 top-1/2 z-10 flex">
+                      <Tooltip
+                        position="top-right"
+                        portal
+                        className="custom-onboarding-tooltip"
+                        content={
+                          <div>
+                            <p className="font-semibold mb-1">Age Requirement:</p>
+                            <ul className="list-disc list-inside space-y-1">
+                              {PASSWORD_RULES.map((rule) => (
+                                <li key={rule}>{rule}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        }
                       >
-                        {/* <Calendar
-                          mode="single"
-                          selected={selectedDate}
-                          className="rounded-lg border bg-black/50 backdrop-blur-lg border-white/20 text-white"
-                          captionLayout="dropdown"
-                          onSelect={(date) => {
-                            setSelectedDate(date);
-                            setFormData((prev) => ({
-                              ...prev,
-                              dob: date ? date.toISOString().split("T")[0] : "",
-                            }));
-                            setShowCalendar(false);
-                          }}
-                          disabled={(date) => date > new Date()}
-                        /> */}
-
-                        <Calendar
-                          mode="single"
-                          selected={selectedDate}
-                          captionLayout="dropdown"
-                          today={selectedDate ? undefined : maxDobDate}
-                          defaultMonth={maxDobDate}
-                          startMonth={DOB_MIN_DATE}
-                          endMonth={maxDobDate}
-                          className="rounded-lg border bg-black/50 backdrop-blur-lg border-white/20 text-white"
-                          // onSelect={(date) => {
-                          //   if (!date) return;
-                          //   setSelectedDate(date);
-                          //   setFormData((prev) => ({
-                          //     ...prev,
-                          //     dob: date.toISOString().split("T")[0],
-                          //   }));
-                          //   setShowCalendar(false);
-                          // }}
-                          onSelect={(date) => {
-                            if (!date) return;
-                            setSelectedDate(date);
-                            const localDate = `${date.getFullYear()}-${String(
-                              date.getMonth() + 1,
-                            ).padStart(2, "0")}-${String(
-                              date.getDate(),
-                            ).padStart(2, "0")}`;
-                            setFormData((prev) => ({
-                              ...prev,
-                              dob: localDate,
-                            }));
-                            setShowCalendar(false);
-                          }}
-                          /** Unified month/year handler */
-                          onMonthChange={(viewMonth) => {
-                            setSelectedDate((prev) => {
-                              if (!prev) return prev; // No date selected yet, do nothing
-
-                              const prevYear = prev.getFullYear();
-                              const prevMonth = prev.getMonth();
-                              const viewYear = viewMonth.getFullYear();
-                              const viewMonthIndex = viewMonth.getMonth();
-
-                              // Preserve day number; if invalid day (31 in Feb), fallback gracefully
-                              const day = Math.min(prev.getDate(), 28);
-
-                              if (prevMonth !== viewMonthIndex) {
-                                // Month changed — preserve year & day
-                                return new Date(prevYear, viewMonthIndex, day);
-                              }
-
-                              if (prevYear !== viewYear) {
-                                // Year changed — preserve month & day
-                                return new Date(viewYear, prevMonth, day);
-                              }
-
-                              return prev;
-                            });
-                          }}
-                          disabled={(date) => date > maxDobDate}
-                        />
-                      </div>
-                    )}
-
-                    <Tooltip
-                      position="top-right"
-                      portal
-                      className="custom-onboarding-tooltip"
-                      content={
-                        <div>
-                          <p className="font-semibold mb-1">Age Requirement:</p>
-                          <ul className="list-disc list-inside space-y-1">
-                            {PASSWORD_RULES.map((rule) => (
-                              <li key={rule}>{rule}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      }
-                    >
-                      <button
-                        type="button"
-                        tabIndex={0}
-                        className="absolute right-3 top-[-5px] -translate-y-1/2 text-gray-400 hover:text-white"
-                      >
-                        <Info size={20} />
-                      </button>
-                    </Tooltip>
+                        <button
+                          type="button"
+                          tabIndex={0}
+                          className="absolute right-3 top-0 -translate-y-1/2 text-gray-400 hover:text-white"
+                        >
+                          <Info size={20} />
+                        </button>
+                      </Tooltip>
+                    </div>
                   </div>
 
                   <div className="form-input-custom">

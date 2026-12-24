@@ -71,6 +71,57 @@
   color: #15803d;
 }
 
+/* DOB: it shares its row with Gender, so the calendar icon would leave no
+   room for the full date. Drop it, and keep the text clear of the clear (x)
+   and info icons inside the field. */
+.onboarding-card .onboarding-dob-trigger > svg {
+  display: none;
+}
+
+.onboarding-card .form-input-custom .onboarding-dob-trigger {
+  padding-right: 56px;
+}
+
+.onboarding-card .onboarding-dob-trigger + button {
+  right: 33px;
+}
+
+/* Smallest phones: the field is only ~135px wide at 320px. */
+@media screen and (max-width: 374px) {
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom .onboarding-dob-trigger:not(:only-child) {
+    padding-left: 12px;
+    padding-right: 46px;
+    font-size: 14px;
+  }
+
+  .onboarding-card .onboarding-dob-trigger + button {
+    right: 30px;
+    width: 20px;
+  }
+}
+
+/* Same colours as the fields around it (globals.css). Without a date there is
+   no clear button, so the trigger is alone and shows its placeholder. */
+:root:not(.dark) .onboarding-card .form-input-custom .onboarding-dob-trigger {
+  color: #040f1f;
+  border: 0.66px solid #a0aec080;
+  background: #f4f6ff;
+}
+
+.onboarding-card .form-onbording .form-input-custom .onboarding-dob-trigger:only-child {
+  color: #6b7280;
+}
+
+.dark .onboarding-card .form-onbording .form-input-custom .onboarding-dob-trigger:only-child {
+  color: #a0aec0;
+}
+
+/* The shared field style removes the outline; keyboard users need to see it. */
+.onboarding-card .form-onbording .form-input-custom .onboarding-dob-trigger:focus-visible {
+  outline: 2px solid #1c98f7 !important;
+  outline-offset: 1px;
+}
+
 /* Show/hide helpers: the page renders both the desktop and the mobile
    variant of a few parts (logo, pills, headings, Back button, upload
    icon/label). */
@@ -361,6 +412,24 @@
 
   .content-signup-card.onboarding-card .form-onbording .form-input-custom input:not(.multi-select-search-input):not(.PhoneInputInput) {
     padding-left: 20px;
+  }
+
+  /* DOB (a button, same picker as the profile editor): app field look. */
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom .onboarding-dob-trigger {
+    height: 48px;
+    padding-left: 20px;
+    background: var(--onb-field-bg);
+    border: 1px solid var(--onb-field-border);
+    color: var(--onb-text);
+    font-family: var(--font-dm-sans);
+    font-size: 16px;
+    font-weight: 400;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .content-signup-card.onboarding-card .form-onbording .form-input-custom .onboarding-dob-trigger:only-child {
+    color: var(--onb-placeholder);
   }
 
   /* Phone: only the height, so it lines up with the other 48px fields. */
