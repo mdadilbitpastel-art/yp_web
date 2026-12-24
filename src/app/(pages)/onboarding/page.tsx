@@ -71,6 +71,7 @@ import {
   clearOnboardingDraft,
   lastSavedStep,
 } from "@/lib/onboardingDraft";
+import { resolvePrefillName } from "@/lib/prefillName";
 import {
   claimOnboardingTab,
   endStaleOnboardingSession,
@@ -1195,8 +1196,24 @@ export default function StepperForm() {
     };
   };
 
+  // The names exactly as entered at sign-up, stored separately on the account.
+  const profileFirstName = userProfile?.data?.first_name;
+  const profileLastName = userProfile?.data?.last_name;
+  // Hold the name prefill until the profile request has settled: only blanks
+  // are filled, so a guess made from the full name would never be corrected.
+  const isNameSourceReady = hasSession !== undefined && !userProfileLoading;
+
   useEffect(() => {
     const { fullName, email, phone } = resolveUserData();
+    const { firstName, lastName } = isNameSourceReady
+      ? resolvePrefillName(
+          [
+            { first_name: profileFirstName, last_name: profileLastName },
+            cookieUser,
+          ],
+          fullName,
+        )
+      : { firstName: "", lastName: "" };
 
     // Shared browser: a draft saved by another account must never leak into this
     // user's form. The account email is authoritative — if it disagrees with the
@@ -1212,13 +1229,10 @@ export default function StepperForm() {
       clearOnboardingDraft();
       draftOwnerEmailRef.current = null;
       setCurrentStep(0);
-    } else if (!fullName && !email && !phone) {
+    } else if (!firstName && !lastName && !email && !phone) {
       // Nothing resolved yet (session still loading) — leave the form alone.
       return;
     }
-
-    const [firstName = "", ...rest] = fullName.trim().split(" ");
-    const lastName = rest.join(" ");
 
     setFormData((prev) => {
       const base = draftBelongsToAnotherUser ? createInitialFormData() : prev;
@@ -1235,7 +1249,13 @@ export default function StepperForm() {
         phone: phone || base.phone,
       };
     });
-  }, [session, cookieUser]);
+  }, [
+    session,
+    cookieUser,
+    isNameSourceReady,
+    profileFirstName,
+    profileLastName,
+  ]);
 
   useEffect(() => {
     if (formData.additionalSkills.length >= 10) {

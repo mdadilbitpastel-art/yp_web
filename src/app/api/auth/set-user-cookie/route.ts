@@ -16,6 +16,8 @@ export async function POST(req: Request) {
     const safeUser = {
       id: user.id,
       full_name: user.full_name,
+      first_name: user.first_name ?? null,
+      last_name: user.last_name ?? null,
       email: user.email,
       phone_number: user.phone ?? null,
       status: user.status ?? null,
