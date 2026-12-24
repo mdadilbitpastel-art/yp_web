@@ -15,7 +15,7 @@
 import { api } from "@/lib/api";
 
 interface AuthResponse {
-  message: string;
+  message?: string;
   status?: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data?: any;
@@ -112,13 +112,19 @@ export async function resendOtp(
     { auth: "none" },
   );
 
-  if (res.status !== "OK") {
-    throw new Error(
-      res.message || "An error occurred while processing your request.",
-    );
+  // RETURN the failure, never throw it (see resetPassword above): both callers
+  // would show a generic technical error in production. A 2xx body can still
+  // report a failure in its own `status`.
+  if (res.status !== "OK" || /^(failed|error)$/i.test(res.data?.status ?? "")) {
+    return {
+      status: "ERROR",
+      message:
+        (res.status === "OK" ? res.data?.message : res.message) ||
+        "Failed to resend the code. Please try again.",
+    };
   }
 
-  return (res.data ?? { message: "OK", status: "OK" }) as AuthResponse;
+  return (res.data ?? { status: "OK" }) as AuthResponse;
 }
 
 // ── Change email (logged-in) ────────────────────────────────────────────────

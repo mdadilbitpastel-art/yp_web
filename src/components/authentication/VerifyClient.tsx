@@ -1,37 +1,51 @@
 "use client";
-import React, { use, useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import AuthBackground from "./AuthBackground";
 import AuthCard from "./AuthCard";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "react-toastify";
+import { blockIfOffline, notifyIfNetworkError, showRequestError } from "@/lib/offlineToast";
 import { resendOtp } from "@/services/auth.services";
 import { appendCallbackUrl, readCallbackUrl } from "@/lib/callbackUrl";
+import { maskEmail, maskPhone } from "@/lib/maskContact";
+import { clearPendingContact } from "@/lib/pendingContact";
+import { usePendingContact } from "@/app/hooks/usePendingContact";
 import { useTheme } from "@/context/ThemeContext";
 import { ArrowLeft } from "lucide-react";
 
-interface OtpVerificationProps {
-  contact?: string; // Email or phone number that OTP was sent to
-}
+// How long a login code step lasts: same as the `otp_pending` cookie set by
+// /api/auth/login.
+const LOGIN_CODE_LIFETIME_MS = 10 * 60 * 1000;
 
-export default function OtpVerificationPage({
-  contact = "your email/phone",
-}: OtpVerificationProps) {
+export default function OtpVerificationPage() {
   const [otp, setOtp] = useState<string[]>(["", "", "", "", "", ""]);
   const [loading, setLoading] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [resendTimer, setResendTimer] = useState(90);
+
+  // When the current code was sent (page opened, or last resend).
+  const codeSentAtRef = useRef(0);
 
   const router = useRouter();
   const searchParams = useSearchParams();
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === "light";
 
-  const qEmail = searchParams.get("email");
-  const qPhone = searchParams.get("phone");
-  const purpose = searchParams.get("purpose");
-  const userId = searchParams.get("uid");
+  const purpose = searchParams.get("purpose"); // SIGNUP | TWO_FACTOR
+
+  // The screen that sent the code: Sign up for SIGNUP, Log in for anything else.
+  // The /auth page opens the matching tab from `?tab=`; callbackUrl is kept.
+  const backToSignup = purpose === "SIGNUP";
+  const startParams = new URLSearchParams({
+    tab: backToSignup ? "signup" : "login",
+  });
+  appendCallbackUrl(startParams, readCallbackUrl(searchParams));
+  const startUrl = `/auth?${startParams.toString()}`;
+
+  const contact = usePendingContact("verify", startUrl);
 
   useEffect(() => {
+    codeSentAtRef.current = Date.now();
     const firstInput = document.getElementById(
       "otp-0"
     ) as HTMLInputElement | null;
@@ -57,30 +71,13 @@ export default function OtpVerificationPage({
     return () => clearInterval(t);
   }, [resendTimer]);
 
-  // Mask helpers
-  const maskPhone = (phone: string) => {
-    const last4 = phone.slice(-4);
-    return "****" + last4;
-  };
-
-  const maskEmail = (email: string) => {
-    const [name, domain] = email.split("@");
-    const extension = domain.substring(domain.lastIndexOf("."));
-
-    const visible = name.slice(0, 3);
-    const masked = "*".repeat(name.length - 3);
-
-    return `${visible}${masked}${extension}`;
-  };
-
-
   // Final masked contact info
   let maskedContact = "your contact";
 
-  if (qEmail) {
-    maskedContact = maskEmail(qEmail);
-  } else if (qPhone) {
-    maskedContact = maskPhone(qPhone);
+  if (contact?.email) {
+    maskedContact = maskEmail(contact.email);
+  } else if (contact?.phone) {
+    maskedContact = maskPhone(contact.phone);
   }
 
   const focusInput = (index: number) => {
@@ -148,19 +145,16 @@ export default function OtpVerificationPage({
     try {
       const otpValue = otp.join("");
       if (otpValue.length === 6) {
+        // Offline: keep the typed code so it can be submitted again.
+        if (blockIfOffline()) return;
+
         setLoading(true);
 
         // Here you would verify OTP with backend
         // console.log("Verifying OTP:", otpValue);
         const payload: any = { otp: otp.join("") };
 
-        // If query param had email or phone, send that field. Backend usually expects email or phone.
-        const qEmail = searchParams.get("email");
-        const qPhone = searchParams.get("phone");
-        const userId = searchParams.get("uid");
-        const purpose = searchParams.get("purpose");
-
-        if (userId) payload.user_id = userId;
+        if (contact?.userId) payload.user_id = contact.userId;
         if (purpose) payload.purpose = purpose;
 
         // console.log("Verification payload", payload);
@@ -182,13 +176,29 @@ export default function OtpVerificationPage({
           body: JSON.stringify({ user: userInfo }),
         });
 
+        // A login left on this page too long: another code from the same email
+        // can't work any more, so go back to Log in instead of repeating
+        // "invalid or expired". (Sign up has no login to return to.)
+        if (
+          res.status >= 400 &&
+          res.status < 500 &&
+          purpose === "TWO_FACTOR" &&
+          Date.now() - codeSentAtRef.current > LOGIN_CODE_LIFETIME_MS
+        ) {
+          toast.error("Your verification code has expired. Please log in again.");
+          handleBack();
+          return;
+        }
+
         if (!res.ok) {
           // toast.error(data?.message || "The OTP is invalid or has expired");
-          toast.error("The OTP is invalid or has expired");
+          showRequestError(null, "The OTP is invalid or has expired");
           setOtp(["", "", "", "", "", ""]);
           setLoading(false);
           return;
         }
+
+        clearPendingContact("verify");
 
         const profile_completion_status = userInfo?.profile_completion_status;
 
@@ -212,6 +222,7 @@ export default function OtpVerificationPage({
       }
     } catch (error) {
       console.error("Verification code verification error:", error);
+      if (notifyIfNetworkError(error)) return;
       toast.error(
         "An error occurred during verification code verification. Please try again."
       );
@@ -245,27 +256,10 @@ export default function OtpVerificationPage({
   const handleResendOtp = async () => {
     if (isResending || resendTimer > 0) return;
 
-    const qEmail = searchParams.get("email");
-    const qPhone = searchParams.get("phone");
-    const userId = searchParams.get("uid");
-    const purpose = searchParams.get("purpose"); // SIGNUP | TWO_FACTOR
+    const identifier = contact?.email ? "email" : "phone";
+    const value = contact?.email || contact?.phone;
 
-    // Determine identifier & value
-    let identifier: "email" | "phone" | undefined;
-    let value: string | undefined;
-
-    if (qEmail) {
-      identifier = "email";
-      value = qEmail;
-    } else if (qPhone) {
-      identifier = "phone";
-      value = qPhone;
-    } else if (contact) {
-      identifier = contact.includes("@") ? "email" : "phone";
-      value = contact;
-    }
-
-    if (!identifier || !value) {
+    if (!value) {
       toast.error("Contact information not found. Cannot resend verification code.");
       return;
     }
@@ -277,13 +271,13 @@ export default function OtpVerificationPage({
         purpose === "SIGNUP" ? "SIGNUP" : "TWO_FACTOR",
         identifier,
         value,
-        userId || undefined
+        contact?.userId
       );
 
       // console.log("Resend Verification Code Response:", res);
 
-      if (!res || res.status === "failed") {
-        toast.error(res?.message || "Failed to resend verification code");
+      if (!res || res.status === "ERROR") {
+        showRequestError(null, res?.message || "Failed to resend verification code");
         setIsResending(false);
         return;
       }
@@ -292,32 +286,25 @@ export default function OtpVerificationPage({
       setOtp(["", "", "", "", "", ""]);
       document.getElementById("otp-0")?.focus();
       setResendTimer(90);
+      codeSentAtRef.current = Date.now();
       toast.success(res?.message || "Verification code resent successfully");
     } catch (error: any) {
       console.error("Resend Verification Code Error:", error);
-      toast.error(error.message || "Unexpected error occurred");
+      showRequestError(error, error.message || "Unexpected error occurred");
       setIsResending(false);
     }
   };
 
-  // Back arrow: return to the screen that sent the code. Login and Sign up
-  // both `router.replace` here, so browser history can't be used — the entry
-  // point is read from `purpose` (SIGNUP = Sign up, anything else = Login).
-  // The /auth page opens the matching tab from `?tab=`; callbackUrl is kept.
-  const backToSignup = purpose === "SIGNUP";
-  const handleBack = () => {
-    const params = new URLSearchParams();
-    params.set("tab", backToSignup ? "signup" : "login");
-    appendCallbackUrl(params, readCallbackUrl(searchParams));
-    router.push(`/auth?${params.toString()}`);
-  };
+  // Back arrow. Login and Sign up both `router.replace` here, so browser history
+  // can't be used.
+  const handleBack = () => router.push(startUrl);
 
   const otpValue = otp.join("");
   const isOtpComplete = otpValue.length === 6;
 
   return (
     <AuthBackground>
-      <AuthCard>
+      <AuthCard className="auth-code">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -350,7 +337,7 @@ export default function OtpVerificationPage({
           Please enter a six digit code sent on your{" "}
           <strong>{maskedContact}</strong> for verification
         </p>
-        <div className="max-w-[588px] mt-[100px]">
+        <div className="max-w-[588px] mt-[100px] auth-code-boxes">
           <div className="flex justify-center gap-2">
             {otp.map((digit, index) => (
               <input

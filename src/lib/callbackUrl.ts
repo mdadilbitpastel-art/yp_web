@@ -14,15 +14,29 @@ function isAuthPath(pathname: string): boolean {
   );
 }
 
+// Never a real host: only used to see where the browser would resolve a path.
+const PROBE_ORIGIN = "http://callback.invalid";
+
 /**
- * A callbackUrl is safe if it is a same-origin absolute path (starts with "/"
- * but not "//"), is not the auth flow itself, and is not a public landing
- * page that the user would not have been trying to complete a task on.
+ * A callbackUrl is safe if it is a same-origin absolute path, is not the auth
+ * flow itself, and is not a public landing page that the user would not have
+ * been trying to complete a task on.
+ *
+ * Checking for a leading "//" is not enough: browsers read "\" as "/" and drop
+ * tabs / line breaks, so "/\example.com" and "/<tab>/example.com" also leave
+ * the site. Both are refused, and the rest is judged on the RESOLVED path.
  */
 export function isSafeCallbackUrl(value: string | null | undefined): value is string {
   if (!value) return false;
-  if (!value.startsWith("/") || value.startsWith("//")) return false;
-  const pathname = value.split("?")[0].split("#")[0];
+  if (!value.startsWith("/") || /[\\\u0000-\u001f\u007f]/.test(value)) return false;
+  let resolved: URL;
+  try {
+    resolved = new URL(value, PROBE_ORIGIN);
+  } catch {
+    return false;
+  }
+  const { origin, pathname } = resolved;
+  if (origin !== PROBE_ORIGIN || pathname.startsWith("//")) return false;
   if (isAuthPath(pathname)) return false;
   if (isPublicRoute(pathname)) return false;
   return true;

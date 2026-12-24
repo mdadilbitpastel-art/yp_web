@@ -36,6 +36,8 @@ import { useUserProfile } from "@/app/hooks/useUserProfile";
 import UserDefaultImg from "../../../public/profile/default_user_icon.png";
 import CompanyDefaultImg from "../../../public/images/company-logo-default.svg";
 import { toast } from "react-toastify";
+import { getRequestErrorMessage, isBrowserOffline } from "@/lib/networkError";
+import { blockIfOffline, notifyIfNetworkError, showRequestError } from "@/lib/offlineToast";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ensureValidToken } from "@/lib/tokenManager";
 import { isAccountInactiveError } from "@/lib/accountStatus";
@@ -55,6 +57,7 @@ import ConfirmModal from "../commonUI/ConfirmModal";
 import ReportDialog from "../moderation/ReportDialog";
 import { ReportedType } from "@/services/moderation.services";
 import { useAuthGate } from "@/app/hooks/useAuthGate";
+import { isUnauthenticatedError } from "@/lib/authError";
 import {
   groupComments,
   isAdminReply,
@@ -392,16 +395,25 @@ const FeedPostComponent = () => {
   const { data: userProfile, isLoading: userProfileLoading } = useUserProfile();
   const {
     ensureAuthed,
+    openGate,
     gateModal: authGateModal,
     isAuthenticated,
     isResolving,
   } = useAuthGate();
 
-  const addReactionMutation = useAddReaction();
-  const repostMutation = useRepost();
-  const addCommentMutation = useAddComment();
+  const addReactionMutation = useAddReaction({
+    onUnauthenticated: () => openGate("like this post"),
+  });
+  const repostMutation = useRepost({
+    onUnauthenticated: () => openGate("repost this"),
+  });
+  const addCommentMutation = useAddComment({
+    onUnauthenticated: () => openGate("comment on this post"),
+  });
   const fetchCommentsMutation = useFetchComments();
-  const deleteCommentMutation = useDeleteComment();
+  const deleteCommentMutation = useDeleteComment({
+    onUnauthenticated: () => openGate("delete this comment"),
+  });
   const user = userProfile?.data;
   const [commentMenuOpen, setCommentMenuOpen] = useState<string | null>(null);
   // Per-thread reply view. Absent = INITIAL (first reply shown, rest hidden,
@@ -742,6 +754,8 @@ const FeedPostComponent = () => {
       }
     } catch (error) {
       console.error("Error handling reaction:", error);
+      if (isUnauthenticatedError(error)) openGate("like this post");
+      else notifyIfNetworkError(error);
     } finally {
       setLikeLoadingId(null);
     }
@@ -836,6 +850,8 @@ const FeedPostComponent = () => {
 
   const toggleCommentSection = async (feedId: string) => {
     const isClosing = openCommentSections.has(feedId);
+    // Offline with nothing loaded yet: keep it closed so the next tap retries.
+    if (!isClosing && !commentsByFeedId[feedId] && blockIfOffline()) return;
     setOpenCommentSections((prev) => {
       const newSet = new Set(prev);
       if (newSet.has(feedId)) {
@@ -903,12 +919,13 @@ const FeedPostComponent = () => {
         }));
         setCommentPageByFeedId((prev) => ({ ...prev, [feedId]: 1 }));
       } catch (error: any) {
+        notifyIfNetworkError(error);
         setCommentsByFeedId((prev) => ({
           ...prev,
           [feedId]: {
             items: [],
             loading: false,
-            error: error?.message || "Failed to fetch comments",
+            error: getRequestErrorMessage(error, "Failed to fetch comments"),
             currentPage: 0,
             hasMore: false,
           },
@@ -1008,6 +1025,8 @@ const FeedPostComponent = () => {
       repostMutation.mutate({ id: feedId, type: "repost", action });
     } catch (error: any) {
       console.error("Error reposting:", error);
+      if (isUnauthenticatedError(error)) openGate("repost this");
+      else notifyIfNetworkError(error);
     } finally {
       setRepostLoadingId(null);
     }
@@ -1101,7 +1120,8 @@ const FeedPostComponent = () => {
         // Anonymous visitor → ensureAuthed opens the login gate instead of
         // running the body, so settle the promise here or the composer would
         // spin forever.
-        if (!isAuthenticated && !isResolving) {
+        // Same when offline: ensureAuthed shows the no-internet toast and stops.
+        if (isBrowserOffline() || (!isAuthenticated && !isResolving)) {
           ensureAuthed("comment on this post", () => {});
           resolve(false);
           return;
@@ -1211,14 +1231,18 @@ const FeedPostComponent = () => {
               },
               onError: (err: any) => {
                 console.error("❌ Comment mutation error:", err);
-                toast.error("Failed to send comment");
+                // The hook has already opened the login prompt.
+                if (!isUnauthenticatedError(err)) {
+                  showRequestError(err, "Failed to send comment");
+                }
                 resolve(false);
               },
             },
           );
         } catch (error: any) {
           console.error("❌ Error in handleSendComment:", error);
-          toast.error("Failed to send comment");
+          if (isUnauthenticatedError(error)) openGate("comment on this post");
+          else showRequestError(error, "Failed to send comment");
           resolve(false);
         }
         });
@@ -1229,6 +1253,7 @@ const FeedPostComponent = () => {
       feedsData,
       isAuthenticated,
       isResolving,
+      openGate,
       queryClient,
       serverSearchInput,
       user,
@@ -1346,7 +1371,7 @@ const FeedPostComponent = () => {
             [feedId]: {
               ...prev[feedId],
               loading: false,
-              error: error?.message || "Failed to load more comments",
+              error: getRequestErrorMessage(error, "Failed to load more comments"),
             },
           }));
           setLoadingMore(false);
@@ -1430,7 +1455,8 @@ const FeedPostComponent = () => {
           if (found) break;
           page += 1;
         }
-      } catch {
+      } catch (error) {
+        notifyIfNetworkError(error);
         setCommentsByFeedId((prev) => ({
           ...prev,
           [postId]: {
@@ -1541,7 +1567,7 @@ const FeedPostComponent = () => {
           <p>
             {isAccountGone
               ? "Signing you out…"
-              : `Error loading feeds: ${feedsError.message}`}
+              : `Error loading feeds: ${getRequestErrorMessage(feedsError, "Please try again.")}`}
           </p>
         </div>
       </div>

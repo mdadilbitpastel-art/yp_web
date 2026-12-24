@@ -8,12 +8,15 @@ import { LogIn } from "lucide-react";
 import { authUrlWithCallback } from "@/lib/callbackUrl";
 import { useHasSession } from "@/app/hooks/useHasSession";
 import { useUserProfile } from "@/app/hooks/useUserProfile";
+import { blockIfOffline } from "@/lib/offlineToast";
 
 /**
  * Centralised authentication gate. Before any interaction that requires login
  * (apply, save, follow, comment, react, connect, message, book, account
  * actions), callers should invoke `ensureAuthed(actionLabel, onProceed)`.
  *
+ * - If the browser is offline, the global "No internet connection" toast shows
+ *   and nothing runs (every gated action needs the backend).
  * - If the user is authenticated, `onProceed()` runs immediately.
  * - Otherwise the shared ConfirmModal opens ("Log in to continue") with Sign Up /
  *   Login (no Cancel — the ✕ dismisses it). Login routes to
@@ -32,7 +35,7 @@ import { useUserProfile } from "@/app/hooks/useUserProfile";
 export function useAuthGate() {
   const router = useRouter();
   const { status } = useSession();
-  const { data: hasSession } = useHasSession();
+  const { data: hasSession, refetch: recheckSession } = useHasSession();
   const { data: profileResponse } = useUserProfile();
 
   const isAuthenticated =
@@ -56,6 +59,7 @@ export function useAuthGate() {
 
   const ensureAuthed = useCallback(
     (actionLabel: string, onProceed: () => void) => {
+      if (blockIfOffline()) return;
       if (isAuthenticated || isResolving) {
         onProceed();
         return;
@@ -77,7 +81,11 @@ export function useAuthGate() {
   const openGate = useCallback((actionLabel = "") => {
     pendingRef.current = { actionLabel };
     setGateState({ open: true, actionLabel });
-  }, []);
+    // Looked logged in, but the server says otherwise. If the session is gone,
+    // the whole tab must know it (header, next click), also when the prompt is
+    // closed: ReactQueryProvider then forgets the user.
+    void recheckSession({ cancelRefetch: false });
+  }, [recheckSession]);
 
   // Build the auth URL (which already carries ?callbackUrl=<safe-path> when the
   // current location is worth preserving) and append the tab param so the auth

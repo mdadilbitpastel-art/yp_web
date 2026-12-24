@@ -63,6 +63,8 @@ const SignUpLogIn = () => {
     router.replace(qs ? `/auth?${qs}` : '/auth', { scroll: false })
   }, [searchParams, router])
 
+  // `inert` on the hidden tab's panels: they are only faded out, so Tab and
+  // password managers would otherwise still reach their fields.
   return (
     <AuthBackground>
       <AuthCard className='auth-compact'>
@@ -76,6 +78,7 @@ const SignUpLogIn = () => {
             className={`auth-panel ${
               activeTab === 'login' ? 'show' : 'hide-right'
             }`}
+            inert={activeTab !== 'login'}
           >
            <h4 className='form-subtitle  mb-6'>Welcome Back</h4>
           </div>
@@ -84,6 +87,7 @@ const SignUpLogIn = () => {
             className={`auth-panel ${
               activeTab === 'signup' ? 'show' : 'hide-left'
             }`}
+            inert={activeTab !== 'signup'}
           >
            <h4 className='form-subtitle  mb-6'>Let’s Get Started</h4>
           </div>
@@ -146,6 +150,7 @@ const SignUpLogIn = () => {
             className={`auth-panel ${
               activeTab === 'login' ? 'show' : 'hide-right'
             }`}
+            inert={activeTab !== 'login'}
           >
             <LoginPage />
           </div>
@@ -154,6 +159,7 @@ const SignUpLogIn = () => {
             className={`auth-panel ${
               activeTab === 'signup' ? 'show' : 'hide-left'
             }`}
+            inert={activeTab !== 'signup'}
           >
             <SignUp />
           </div>
@@ -212,6 +218,7 @@ const SignUpLogIn = () => {
             className={`auth-panel ${
               activeTab === 'login' ? 'show' : 'hide-right'
             }`}
+            inert={activeTab !== 'login'}
           >
             <p className='text-center having-account-text'>
               Don't have an account?{' '}
@@ -270,6 +277,7 @@ const SignUpLogIn = () => {
             className={`auth-panel ${
               activeTab === 'signup' ? 'show' : 'hide-left'
             }`}
+            inert={activeTab !== 'signup'}
           >
             <p className='text-center having-account-text'>
               Already have an account?{' '}

@@ -29,7 +29,9 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 import { submitContactUs } from '@/services/contactus.services'
+import { useHasSession } from '@/app/hooks/useHasSession'
 import { useUserProfile } from '@/app/hooks/useUserProfile'
 import FullScreenMediaModal from '@/components/commonUI/FullScreenMediaModal'
 import {
@@ -37,6 +39,8 @@ import {
   saveContactDraftFields,
   saveContactDraftFiles,
   clearContactDraft,
+  type ContactDraftFields,
+  type ContactDraftOwner,
 } from '@/lib/contactDraft'
 
 const MESSAGE_LIMIT = 1000
@@ -254,7 +258,36 @@ const AttachmentThumb = ({ file }: { file: File }) => {
   )
 }
 
+/**
+ * Who is using the form: profile id, null = visitor, undefined = not known yet
+ * (or the check failed). Once known it keeps its value while being re-checked.
+ *
+ * `formKey` changes when that user is gone, which gives a new, empty form. A
+ * visitor who logs in keeps the form.
+ */
+function useFormOwner() {
+  const { data: hasSession, isFetching } = useHasSession()
+  const { data: profileResponse } = useUserProfile()
+  const profileId = profileResponse?.data?.id
+  let current: ContactDraftOwner | undefined
+  if (!isFetching && hasSession === false) current = null
+  else if (!isFetching && hasSession && profileId != null) current = String(profileId)
+
+  const [known, setKnown] = useState<{ ownerId?: ContactDraftOwner; formKey: number }>({
+    formKey: 0,
+  })
+  if (current !== undefined && current !== known.ownerId) {
+    setKnown({ ownerId: current, formKey: known.formKey + (known.ownerId ? 1 : 0) })
+  }
+  return known
+}
+
 export default function ContactUs() {
+  const { ownerId, formKey } = useFormOwner()
+  return <ContactForm key={formKey} ownerId={ownerId} />
+}
+
+function ContactForm({ ownerId }: { ownerId?: ContactDraftOwner }) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSent, setIsSent] = useState(false)
   // Email the visitor submitted — captured before reset() clears the form so
@@ -292,7 +325,8 @@ export default function ContactUs() {
     reset,
     setValue,
     getValues,
-    formState: { errors, touchedFields },
+    getFieldState,
+    formState: { errors, touchedFields, dirtyFields },
   } = useForm<ContactFormValues>({
     resolver: zodResolver(contactSchema),
     mode: 'onTouched',
@@ -305,6 +339,9 @@ export default function ContactUs() {
       attachments: [],
     },
   })
+
+  // Reading it makes the form track it, which getFieldState() below relies on.
+  void dirtyFields
 
   // Signed-in visitors shouldn't have to retype details we already hold.
   // useUserProfile is gated on a session cookie, so anonymous visitors never
@@ -338,21 +375,27 @@ export default function ContactUs() {
   }, [profileDefaults, getValues, setValue])
 
   // ── Draft persistence ─────────────────────────────────────────────────────
-  // On mount, restore the saved draft (text + media) from IndexedDB. Only
-  // non-empty text fields are written back, so an empty draft field still gets
+  // Once we know who is here, restore their saved draft (text + media) from
+  // IndexedDB. What they typed in the meantime wins. Only non-empty text fields are written back, so an empty draft field still gets
   // the profile prefill above. `hydratedRef` gates autosave until this is done.
   useEffect(() => {
+    // Unknown user: nothing is restored or saved. Already restored: a visitor
+    // who logged in keeps what is in the form.
+    if (ownerId === undefined || hydratedRef.current) return
     let cancelled = false
-    loadContactDraft()
+    loadContactDraft(ownerId)
       .then((draft) => {
         if (cancelled || !draft) return
         const f = draft.fields
-        if (f?.firstName) setValue('firstName', f.firstName)
-        if (f?.lastName) setValue('lastName', f.lastName)
-        if (f?.email) setValue('email', f.email)
-        if (f?.contactNumber) setValue('contactNumber', f.contactNumber)
-        if (f?.message) setValue('message', f.message)
-        if (draft.files.length) setValue('attachments', draft.files)
+        for (const [name, value] of Object.entries(f ?? {}) as [
+          keyof ContactDraftFields,
+          string,
+        ][]) {
+          if (value && !getFieldState(name).isDirty) setValue(name, value)
+        }
+        if (draft.files.length && !getValues('attachments')?.length) {
+          setValue('attachments', draft.files)
+        }
       })
       .finally(() => {
         if (!cancelled) hydratedRef.current = true
@@ -360,12 +403,12 @@ export default function ContactUs() {
     return () => {
       cancelled = true
     }
-  }, [setValue])
+  }, [ownerId, setValue, getValues, getFieldState])
 
   // Autosave the text fields (debounced) on every change once hydrated.
   useEffect(() => {
     const sub = watch((values) => {
-      if (!hydratedRef.current || suppressSaveRef.current) return
+      if (ownerId === undefined || !hydratedRef.current || suppressSaveRef.current) return
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
       saveTimerRef.current = setTimeout(() => {
         const fields = {
@@ -378,7 +421,7 @@ export default function ContactUs() {
         // Only persist once there is some real text — avoids writing an empty
         // draft (and lets a logged-in user's untouched prefill stay transient).
         if (Object.values(fields).some((v) => v.trim())) {
-          void saveContactDraftFields(fields)
+          void saveContactDraftFields(fields, ownerId)
         }
       }, 600)
     })
@@ -386,16 +429,16 @@ export default function ContactUs() {
       sub.unsubscribe()
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
     }
-  }, [watch])
+  }, [watch, ownerId])
 
   const messageValue = watch('message') || ''
   const attachments = watch('attachments') || []
 
   // Autosave the media files whenever the attachment set changes (post-hydrate).
   useEffect(() => {
-    if (!hydratedRef.current || suppressSaveRef.current) return
-    if (attachments.length) void saveContactDraftFiles(attachments)
-  }, [attachments])
+    if (ownerId === undefined || !hydratedRef.current || suppressSaveRef.current) return
+    if (attachments.length) void saveContactDraftFiles(attachments, ownerId)
+  }, [attachments, ownerId])
 
   // Add-time validation: each picked file is checked against the count, size and
   // type rules before it is accepted, so an oversized/unsupported file never
@@ -501,8 +544,8 @@ export default function ContactUs() {
       reset({ ...profileDefaults, message: '', attachments: [] })
       setAttachError('')
       setIsSent(true)
-    } catch {
-      toast.error('Failed to send message. Please try again.')
+    } catch (err) {
+      showRequestError(err, 'Failed to send message. Please try again.')
     } finally {
       setIsSubmitting(false)
     }

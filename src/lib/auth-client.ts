@@ -1,3 +1,4 @@
+import { endSession, notifySessionExpiredHere } from "@/lib/logoutSync";
 export class AuthClient {
   private refreshPromise: Promise<boolean> | null = null;
 
@@ -82,13 +83,12 @@ export class AuthClient {
 
   async logout() {
     try {
-      await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "include",
-      });
+      await endSession();
     } catch (error) {
       console.error("Logout error:", error);
     }
+    // The callers stay on this page or move on without a reload.
+    notifySessionExpiredHere();
   }
 }
 

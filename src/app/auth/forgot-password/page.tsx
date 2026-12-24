@@ -7,6 +7,8 @@ import Header from "@/components/commonUI/Header";
 import Link from "next/link";
 import { forgotPassword } from "@/services/auth.services";
 import { toast } from "react-toastify";
+import { showRequestError } from "@/lib/offlineToast";
+import { savePendingContact } from "@/lib/pendingContact";
 import { useRouter } from "next/navigation";
 import { useTheme } from "@/context/ThemeContext";
 import { ArrowLeft } from "lucide-react";
@@ -60,7 +62,7 @@ export default function EnterInfoPage() {
       // The action returns failures (e.g. "No account found") instead of
       // throwing — show the backend message and stay on this page.
       if (response?.status === "ERROR") {
-        toast.error(response.message || "Failed to send OTP. Please try again.");
+        showRequestError(null, response.message || "Failed to send OTP. Please try again.");
         return;
       }
 
@@ -68,20 +70,14 @@ export default function EnterInfoPage() {
         "Verification code sent successfully!"
       );
 
-      const userId = response?.data?.user?.id;
-
-      const queryParams = new URLSearchParams();
-
-      if (userId) queryParams.append("userId", userId);
-
-      router.push(
-        `/auth/reset-password?email=${encodeURIComponent(
-          value
-        )}&${queryParams.toString()}`
-      );
+      savePendingContact("reset", {
+        email: value,
+        userId: response?.data?.user?.id,
+      });
+      router.push("/auth/reset-password");
     } catch (error: any) {
       console.error("Error in sending OTP:", error);
-      toast.error(error?.message || "Failed to send OTP. Please try again.");
+      showRequestError(error, error?.message || "Failed to send OTP. Please try again.");
     } finally {
       setIsLoading(false);
     }

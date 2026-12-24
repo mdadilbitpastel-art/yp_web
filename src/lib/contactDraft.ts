@@ -11,6 +11,10 @@
 // and is cleared on submit, on logout, and after a 24h SLIDING TTL (the window
 // refreshes on every save, so it only expires after 24h of no edits).
 //
+// Every part carries its OWNER (profile id, or null when typed by a visitor):
+// the draft outlives an expired session, and the next person to log in on a
+// shared computer must not get it.
+//
 // Everything here is browser-only and defensively wrapped: private mode, quota
 // errors or a missing IndexedDB must never block the form.
 
@@ -35,7 +39,10 @@ export interface LoadedContactDraft {
   files: File[];
 }
 
-type StoredRecord<T> = { data: T; savedAt: number };
+/** Profile id, or null for a visitor who is not logged in. */
+export type ContactDraftOwner = string | null;
+
+type StoredRecord<T> = { data: T; savedAt: number; ownerId: ContactDraftOwner };
 
 function isAvailable(): boolean {
   return typeof window !== "undefined" && typeof indexedDB !== "undefined";
@@ -109,25 +116,45 @@ function get<T>(key: string): Promise<StoredRecord<T> | null> {
 /** Persist the text fields (cheap — written on edit, debounced by the caller). */
 export async function saveContactDraftFields(
   fields: ContactDraftFields,
+  ownerId: ContactDraftOwner,
 ): Promise<void> {
-  await put(FIELDS_KEY, { data: fields, savedAt: Date.now() });
+  await put(FIELDS_KEY, { data: fields, savedAt: Date.now(), ownerId });
 }
 
 /** Persist the media files (only written when the attachment set changes). */
-export async function saveContactDraftFiles(files: File[]): Promise<void> {
-  await put(FILES_KEY, { data: files, savedAt: Date.now() });
+export async function saveContactDraftFiles(
+  files: File[],
+  ownerId: ContactDraftOwner,
+): Promise<void> {
+  await put(FILES_KEY, { data: files, savedAt: Date.now(), ownerId });
 }
 
 /**
  * Read the draft, applying the 24h sliding TTL against the most recent save of
  * either part. Expired or empty → cleared and null-ish. Never throws.
+ *
+ * Only parts written by `currentUserId`, or by a visitor, are returned. Parts of
+ * someone else are deleted when another USER asks; for a visitor they are only
+ * hidden, as it may be the owner before logging in again.
  */
-export async function loadContactDraft(): Promise<LoadedContactDraft | null> {
+export async function loadContactDraft(
+  currentUserId: ContactDraftOwner,
+): Promise<LoadedContactDraft | null> {
   if (!isAvailable()) return null;
-  const [fieldsRec, filesRec] = await Promise.all([
+  let [fieldsRec, filesRec] = await Promise.all([
     get<ContactDraftFields>(FIELDS_KEY),
     get<File[]>(FILES_KEY),
   ]);
+  // (A record saved before owners existed has `undefined`: nobody's.)
+  const isForeign = (rec: StoredRecord<unknown> | null) =>
+    rec !== null && rec.ownerId !== null && rec.ownerId !== currentUserId;
+  const foreignKeys = [
+    ...(isForeign(fieldsRec) ? [FIELDS_KEY] : []),
+    ...(isForeign(filesRec) ? [FILES_KEY] : []),
+  ];
+  if (currentUserId !== null && foreignKeys.length) await remove(foreignKeys);
+  if (isForeign(fieldsRec)) fieldsRec = null;
+  if (isForeign(filesRec)) filesRec = null;
   if (!fieldsRec && !filesRec) return null;
 
   const newestSavedAt = Math.max(
@@ -147,15 +174,18 @@ export async function loadContactDraft(): Promise<LoadedContactDraft | null> {
 }
 
 /** Drop the whole draft. Called on submit success and on logout. */
-export async function clearContactDraft(): Promise<void> {
+export function clearContactDraft(): Promise<void> {
+  return remove([FIELDS_KEY, FILES_KEY]);
+}
+
+async function remove(keys: string[]): Promise<void> {
   const db = await openDB();
   if (!db) return;
   try {
     await new Promise<void>((resolve) => {
       const tx = db.transaction(STORE, "readwrite");
       const store = tx.objectStore(STORE);
-      store.delete(FIELDS_KEY);
-      store.delete(FILES_KEY);
+      keys.forEach((key) => store.delete(key));
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();

@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { fetchBlockedUsers, unblockUser } from "@/services/moderation.services";
 import { toast } from "react-toastify";
+import { showRequestError } from "@/lib/offlineToast";
 import { useTheme } from "@/context/ThemeContext";
 import Avatar from "@/components/commonUI/Avatar";
 import connStyles from "@/moduleCss/connection.module.css";
@@ -15,6 +16,7 @@ import ConnectionCardSkeleton from "@/components/commonUI/loaders/skeletons/Conn
 import { useUserProfile } from "@/app/hooks/useUserProfile";
 import ConnectionPageSkeleton from "@/components/commonUI/loaders/skeletons/ConnectionPageSkeleton";
 import { useAuthGate } from "@/app/hooks/useAuthGate";
+import { useRequireSession } from "@/app/hooks/useRequireSession";
 import { isUnauthenticatedError } from "@/lib/authError";
 
 export default function BlockedUsersPage() {
@@ -22,6 +24,7 @@ export default function BlockedUsersPage() {
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === "light";
   const qc = useQueryClient();
+  useRequireSession();
   const { ensureAuthed, openGate, gateModal: authGateModal } = useAuthGate();
   const [unblockingId, setUnblockingId] = useState<string | null>(null);
 
@@ -47,7 +50,7 @@ export default function BlockedUsersPage() {
         qc.invalidateQueries({ queryKey: ["blocked-users"] });
       } catch (err) {
         if (isUnauthenticatedError(err)) openGate("unblock this user");
-        else toast.error("Failed to unblock. Please try again.");
+        else showRequestError(err, "Failed to unblock. Please try again.");
       } finally {
         setUnblockingId(null);
       }

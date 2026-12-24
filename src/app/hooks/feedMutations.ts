@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import {
   addReaction,
   repost,
@@ -9,20 +9,35 @@ import {
 } from '@/services/feeds.services'
 import { isUnauthenticatedError } from '@/lib/authError'
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 
 // The feed write call sites (FeedPostComponent / FeedGallery) already gate on
 // auth proactively via useAuthGate's `ensureAuthed`, which prompts login for
 // anonymous users BEFORE the mutation fires. The server gateway is the backstop:
 // if a session lapses mid-flight it returns code:"UNAUTHENTICATED", which the
-// service rethrows as an UnauthenticatedError. We suppress the generic error
-// toast for that case (the proactive gate handles the prompt) and NEVER
+// service rethrows as an UnauthenticatedError. The caller then opens its login
+// prompt (useAuthGate's `openGate`), as everywhere else in the app, and the feeds
+// are loaded again so that nothing optimistic stays on screen. We NEVER
 // force-logout the user (REQUIREMENTS §5 R4).
+
+interface FeedMutationOptions {
+  /** The session has ended: open the login prompt. Nothing was saved. */
+  onUnauthenticated: () => void
+}
+
+const handleUnauthenticated = (
+  queryClient: QueryClient,
+  { onUnauthenticated }: FeedMutationOptions
+) => {
+  queryClient.invalidateQueries({ queryKey: ['feeds'] })
+  onUnauthenticated()
+}
 
 /**
  * Hook for adding reactions to feed posts
  * Optimistically updates cache and handles rollback on error
  */
-export const useAddReaction = () => {
+export const useAddReaction = (options: FeedMutationOptions) => {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -36,9 +51,11 @@ export const useAddReaction = () => {
     },
     onError: (error: any) => {
       console.error('❌ Error adding reaction:', error)
-      if (isUnauthenticatedError(error)) return
+      if (isUnauthenticatedError(error)) {
+        return handleUnauthenticated(queryClient, options)
+      }
       const errorMsg = error?.message || 'Failed to add reaction'
-      toast.error(errorMsg)
+      showRequestError(error, errorMsg)
     }
   })
 }
@@ -47,7 +64,7 @@ export const useAddReaction = () => {
  * Hook for reposting feed items
  * Checks if already reposted before allowing action
  */
-export const useRepost = () => {
+export const useRepost = (options: FeedMutationOptions) => {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -65,9 +82,11 @@ export const useRepost = () => {
     },
     onError: (error: any) => {
       console.error('❌ Error reposting:', error)
-      if (isUnauthenticatedError(error)) return
+      if (isUnauthenticatedError(error)) {
+        return handleUnauthenticated(queryClient, options)
+      }
       const errorMsg = error?.message || 'Failed to repost'
-      toast.error(errorMsg)
+      showRequestError(error, errorMsg)
     }
   })
 }
@@ -76,7 +95,7 @@ export const useRepost = () => {
  * Hook for adding comments with or without attachments
  * Properly handles FormData for file uploads
  */
-export const useAddComment = () => {
+export const useAddComment = (options: FeedMutationOptions) => {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -101,9 +120,11 @@ export const useAddComment = () => {
     },
     onError: (error: any) => {
       console.error('❌ Error adding comment:', error)
-      if (isUnauthenticatedError(error)) return
+      if (isUnauthenticatedError(error)) {
+        return handleUnauthenticated(queryClient, options)
+      }
       const errorMsg = error?.message || 'Failed to add comment'
-      toast.error(errorMsg)
+      showRequestError(error, errorMsg)
     }
   })
 }
@@ -112,7 +133,7 @@ export const useAddComment = () => {
  * Hook for deleting a comment
  * Invalidates comments and feeds queries on success
  */
-export const useDeleteComment = () => {
+export const useDeleteComment = (options: FeedMutationOptions) => {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -134,9 +155,11 @@ export const useDeleteComment = () => {
     },
     onError: (error: any) => {
       console.error('❌ Error deleting comment:', error)
-      if (isUnauthenticatedError(error)) return
+      if (isUnauthenticatedError(error)) {
+        return handleUnauthenticated(queryClient, options)
+      }
       const errorMsg = error?.message || 'Failed to delete comment'
-      toast.error(errorMsg)
+      showRequestError(error, errorMsg)
     }
   })
 }

@@ -13,6 +13,7 @@ import DetailNotFound from '../commonUI/DetailNotFound'
 import { useState, useEffect, useRef, useMemo, Key } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getTimeAgo } from '@/helpers/getTimeAgo'
 import ProfileImagePreview from '../commonUI/ProfileImagePreview'
@@ -38,6 +39,7 @@ import BottomTabSectionSkeleton from '../commonUI/loaders/skeletons/BottomTabSec
 import ConfirmModal from '../commonUI/ConfirmModal'
 import { useApplyGate } from '@/app/hooks/useApplyGate'
 import { useAuthGate } from '@/app/hooks/useAuthGate'
+import { isUnauthenticatedError } from '@/lib/authError'
 import { useTheme } from '@/context/ThemeContext'
 import jobstyles from '../../moduleCss/jobs.module.css'
 import companystyles from '../../moduleCss/comapnyDetails.module.css'
@@ -301,7 +303,8 @@ export default function JobDetails ({ jobId }: Props) {
           context.prevSimilarJobs
         )
       }
-      toast.error('Failed to save job')
+      if (isUnauthenticatedError(error)) openGate('save this job')
+      else showRequestError(error, 'Failed to save job')
     }
   })
 
@@ -389,7 +392,8 @@ export default function JobDetails ({ jobId }: Props) {
           context.prevSimilarJobs
         )
       }
-      toast.error('Failed to unsave job')
+      if (isUnauthenticatedError(error)) openGate('remove this saved job')
+      else showRequestError(error, 'Failed to unsave job')
     }
   })
 
@@ -479,7 +483,8 @@ export default function JobDetails ({ jobId }: Props) {
           context.prevSimilarJobs
         )
       }
-      toast.error('Failed to apply for job')
+      if (isUnauthenticatedError(error)) openGate('apply for this job')
+      else showRequestError(error, 'Failed to apply for job')
     }
   })
 
@@ -499,7 +504,7 @@ export default function JobDetails ({ jobId }: Props) {
   }
 
   const { ensureCvReady, gateModal: applyGateModal } = useApplyGate()
-  const { ensureAuthed, gateModal: authGateModal } = useAuthGate()
+  const { ensureAuthed, openGate, gateModal: authGateModal } = useAuthGate()
 
   // handleApply opens job_link in a new tab and posts Apply in the same click.
   // If no job_link is present, show a confirmation modal before posting Apply.

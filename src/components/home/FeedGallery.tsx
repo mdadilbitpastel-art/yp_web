@@ -6,6 +6,7 @@ import { getTimeAgo } from '@/helpers/getTimeAgo'
 import ReadMoreCaption from './ReadMoreCaption'
 import CompanyDefaultImg from '../../../public/images/company-logo-default.svg'
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 import MediaUpload from '@/../public/images/media_upload.svg'
 import { MessageSquareX, Repeat2, Trash2, X } from 'lucide-react'
 import { fetchComments } from '@/services/feeds.services'
@@ -40,6 +41,7 @@ import {
   useAddComment,
   useDeleteComment
 } from '@/app/hooks/feedMutations'
+import { isUnauthenticatedError } from '@/lib/authError'
 import ConfirmModal from '../commonUI/ConfirmModal'
 import ReportDialog from '../moderation/ReportDialog'
 import { useTheme } from '@/context/ThemeContext'
@@ -307,13 +309,21 @@ const ImageModal: React.FC<ImageModalProps> = ({
   const [currentSlide, setCurrentSlide] = useState(currentIndex + 1)
 
   // ─── Auth gate ─────────────────────────────────────────────────────────────
-  const { ensureAuthed, gateModal: authGateModal } = useAuthGate()
+  const { ensureAuthed, openGate, gateModal: authGateModal } = useAuthGate()
 
   // ─── React Query mutations ─────────────────────────────────────────────────
-  const addReactionMutation = useAddReaction()
-  const repostMutation = useRepost()
-  const addCommentMutation = useAddComment()
-  const deleteCommentMutation = useDeleteComment()
+  const addReactionMutation = useAddReaction({
+    onUnauthenticated: () => openGate('like this post')
+  })
+  const repostMutation = useRepost({
+    onUnauthenticated: () => openGate('repost this')
+  })
+  const addCommentMutation = useAddComment({
+    onUnauthenticated: () => openGate('comment on this post')
+  })
+  const deleteCommentMutation = useDeleteComment({
+    onUnauthenticated: () => openGate('delete this comment')
+  })
 
   // ─── useInfiniteQuery: comments (API sends recent on top) ────────────────
   const {
@@ -411,13 +421,15 @@ const ImageModal: React.FC<ImageModalProps> = ({
       addReactionMutation.mutate(
         { id: feedId, type: 'like', action },
         {
-          onError: () => {
+          onError: error => {
             // Rollback
             setIsLiked(action !== 'add')
             setLocalLikesCount(prev =>
               action === 'add' ? Math.max(0, prev - 1) : prev + 1
             )
-            toast.error('Failed to update reaction')
+            // The hook opens the login prompt when the session has ended.
+            if (isUnauthenticatedError(error)) return
+            showRequestError(error, 'Failed to update reaction')
           }
         }
       )
@@ -488,10 +500,11 @@ const ImageModal: React.FC<ImageModalProps> = ({
             // Don't invalidate queries here — optimistic state is already correct.
             // The parent gets synced via handleModalClose → onModalClose callback.
           },
-          onError: () => {
+          onError: error => {
             setIsShared(true)
             setLocalSharesCount(prev => prev + 1)
-            toast.error('Failed to remove repost')
+            if (isUnauthenticatedError(error)) return
+            showRequestError(error, 'Failed to remove repost')
           }
         }
       )
@@ -519,10 +532,11 @@ const ImageModal: React.FC<ImageModalProps> = ({
           onSuccess: () => {
             // No query invalidation — local state is the source of truth
           },
-          onError: () => {
+          onError: error => {
             setIsShared(false)
             setLocalSharesCount(prev => Math.max(0, prev - 1))
-            toast.error('Failed to repost')
+            if (isUnauthenticatedError(error)) return
+            showRequestError(error, 'Failed to repost')
           }
         }
       )
@@ -641,8 +655,10 @@ const ImageModal: React.FC<ImageModalProps> = ({
     deleteCommentMutation.mutate(
       { id: commentId, action: 'delete', feedId },
       {
-        onError: () => {
-          toast.error('Failed to delete comment. Please try again.')
+        onError: error => {
+          if (!isUnauthenticatedError(error)) {
+            showRequestError(error, 'Failed to delete comment. Please try again.')
+          }
           // Restore by re-fetching
           queryClient.invalidateQueries({ queryKey: ['comments', feedId] })
         }

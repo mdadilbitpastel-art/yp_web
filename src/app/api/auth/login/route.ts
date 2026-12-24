@@ -10,6 +10,12 @@ import {
 import { buildClientHeaders } from "@/lib/clientMeta";
 import { extractSessionId } from "@/lib/userSession";
 import { getLoginOutcome } from "@/lib/loginOutcome";
+import {
+  describeLoginFailure,
+  LOGIN_UNAVAILABLE_MESSAGE,
+  SUSPENDED_MESSAGE,
+  toLoginFailure,
+} from "@/lib/loginError";
 const BACKEND = process.env.BACKEND_URL;
 
 // NextRequest (not Request) so `req.cookies` exposes the device id the proxy
@@ -58,14 +64,24 @@ export async function POST(req: NextRequest) {
     //   headers: { "Content-Type": "application/json" },
     // });
 
-    if (!backendRes.ok) {
-      return NextResponse.json(data, { status: backendRes.status });
+    // A refusal can also arrive as a 2xx whose body says so.
+    const refusedStatus = !backendRes.ok
+      ? backendRes.status
+      : /^(error|failed)$/i.test(String(data?.status ?? ""))
+        ? 400
+        : null;
+    if (refusedStatus !== null) {
+      // The browser gets one answer for most reasons; the real one is kept here
+      // so that a new or reworded reason is noticed.
+      console.warn("Login refused:", describeLoginFailure(refusedStatus, data));
+      const failure = toLoginFailure(refusedStatus, data);
+      return NextResponse.json(failure.body, { status: failure.status });
     }
 
     // Suspended users — return 403 with a clear signal for the Login component
     if (data?.data?.user?.is_suspended === true) {
       return NextResponse.json(
-        { status: "SUSPENDED", message: "Your account has been suspended. Please contact support@youngprofessionals.global." },
+        { status: "SUSPENDED", message: SUSPENDED_MESSAGE },
         { status: 403 }
       );
     }
@@ -174,9 +190,12 @@ export async function POST(req: NextRequest) {
     // });
 
     return res;
-  } catch (err: any) {
+  } catch (err) {
+    // The raw text ("fetch failed", "Unexpected token <") means nothing to the
+    // user and leaks internals: log it here, send a plain message.
+    console.error("Login error:", err);
     return NextResponse.json(
-      { status: "ERROR", message: err?.message || "Proxy error" },
+      { status: "ERROR", message: LOGIN_UNAVAILABLE_MESSAGE },
       { status: 500 }
     );
   }

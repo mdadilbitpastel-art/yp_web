@@ -43,6 +43,7 @@ import { useEffect, useState, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { useHasSession } from "@/app/hooks/useHasSession";
 import { authUrlWithCallback } from "@/lib/callbackUrl";
+import { logoutEverywhere } from "@/lib/logout";
 import {
   Drawer,
   IconButton,
@@ -73,11 +74,9 @@ import { useHasPendingConnections } from "@/app/hooks/hasPendingConnections";
 import { useHasUnseenNotifications } from "@/app/hooks/hasUnseenNotifications";
 import { useTheme as useAppTheme, type ThemePreference, themePreferenceToApi } from "@/context/ThemeContext";
 import { useQueryClient } from "@tanstack/react-query";
-import { signOut } from "next-auth/react";
-import { clearAllListingState } from "@/app/hooks/useListingState";
-import { clearAiSummaryDrafts } from "@/lib/aiSummaryDraft";
 import { Sun, Moon, Monitor, User as UserIcon, Settings as SettingsIcon, LogOut as LogOutIcon, ChevronDown, Trash2, AlertCircle, UserRoundX, KeyRound, Mail } from "lucide-react";
 import { toast } from "react-toastify";
+import { blockIfOffline, showRequestError } from "@/lib/offlineToast";
 import { createPortal } from "react-dom";
 import ConfirmModal from "./ConfirmModal";
 import ChangePasswordModal from "./ChangePasswordModal";
@@ -446,19 +445,7 @@ export default function Header() {
       await deleteAccount(user_id);
       toast.success("Account deleted successfully.");
 
-      try {
-        await fetch("/api/auth/logout", {
-          method: "POST",
-          credentials: "include",
-        });
-      } catch (logoutErr) {
-        console.warn("Post-delete logout cleanup failed:", logoutErr);
-      }
-
-      queryClient.clear();
-      clearAllListingState();
-      clearAiSummaryDrafts();
-      await signOut({ redirect: false });
+      await logoutEverywhere(queryClient, { force: true });
 
       setIsTypeDeleteModalOpen(false);
       setDeleteConfirmText("");
@@ -467,10 +454,7 @@ export default function Header() {
       const status = err?.status;
       if (status === 401) {
         toast.error("Your session has expired. Please log in again.");
-        queryClient.clear();
-        clearAllListingState();
-        clearAiSummaryDrafts();
-        await signOut({ redirect: false });
+        await logoutEverywhere(queryClient, { force: true });
         router.replace("/auth");
         return;
       }
@@ -480,23 +464,21 @@ export default function Header() {
         );
         return;
       }
-      toast.error(err?.message || "Failed to delete account. Please try again.");
+      showRequestError(err, err?.message || "Failed to delete account. Please try again.");
     } finally {
       setIsDeleting(false);
     }
   };
 
   const handleDrawerLogout = async () => {
+    if (blockIfOffline()) return;
     try {
       setIsLoggingOut(true);
-      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
-      queryClient.clear();
-      clearAllListingState();
-      clearAiSummaryDrafts();
-      await signOut({ redirect: false });
+      await logoutEverywhere(queryClient);
       router.replace("/auth");
     } catch (err) {
       console.error("Logout error:", err);
+      showRequestError(err, "Could not log out. Please try again.");
     } finally {
       setIsLoggingOut(false);
       setLogoutConfirmOpen(false);

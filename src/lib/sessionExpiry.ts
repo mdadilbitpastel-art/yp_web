@@ -9,7 +9,8 @@
 // fire its own logout + redirect, which is exactly the request storm this fixes.
 
 import { signOut } from "next-auth/react";
-import { clearAiSummaryDrafts } from "@/lib/aiSummaryDraft";
+import { clearSavedUserState } from "@/lib/logout";
+import { endSession, notifySessionExpiredHere } from "@/lib/logoutSync";
 
 const AUTH_PATH = "/auth";
 export const ACCOUNT_INACTIVE_REASON = "account-inactive";
@@ -33,7 +34,7 @@ export async function handleAccountInactive(): Promise<void> {
   // httpOnly `access` / `refresh` / `user_info` cookies — only the server can
   // clear these, and they're what keeps /api/auth/has-session answering `true`.
   try {
-    await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    await endSession();
   } catch {
     /* offline — the redirect below still stops the request loop */
   }
@@ -45,12 +46,15 @@ export async function handleAccountInactive(): Promise<void> {
     /* no session to clear */
   }
 
-  // Dan AI builder draft — a dead session must not resurrect the old chat.
-  clearAiSummaryDrafts();
+  // Saved searches and the Dan AI builder draft — a dead session must not resurrect the old chat.
+  clearSavedUserState();
 
   // Already on /auth: the cookies are gone, so leave the user on the form rather
   // than reloading (a reload here would re-run this on every visit).
-  if (window.location.pathname.startsWith(AUTH_PATH)) return;
+  if (window.location.pathname.startsWith(AUTH_PATH)) {
+    notifySessionExpiredHere();
+    return;
+  }
 
   window.location.replace(
     `${AUTH_PATH}?tab=login&reason=${ACCOUNT_INACTIVE_REASON}`,

@@ -36,8 +36,10 @@ import { ensureValidToken } from "@/lib/tokenManager";
 import ConfirmModal from "../commonUI/ConfirmModal";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuthGate } from "@/app/hooks/useAuthGate";
+import { useRequireSession } from "@/app/hooks/useRequireSession";
 import { useListingState } from "@/app/hooks/useListingState";
 import { isUnauthenticatedError } from "@/lib/authError";
+import { blockIfOffline } from "@/lib/offlineToast";
 
 type TabType = "all" | "jobs" | "connections";
 
@@ -234,6 +236,7 @@ const Notifications = () => {
   const isLight = resolvedTheme === 'light'
   // Empty-state block sized to fit the window (no scroll on an empty page).
   const fitEmptyRef = useFitEmptyState<HTMLDivElement>();
+  useRequireSession();
   const { ensureAuthed, openGate, gateModal: authGateModal, isAuthenticated, isResolving } =
     useAuthGate();
   // Keep the profile sidebar while authenticated (or while the auth signal is
@@ -682,6 +685,8 @@ const Notifications = () => {
       setShowUnavailableModal(true);
       return;
     }
+    // Offline, the check below would wrongly report the reply as deleted.
+    if (blockIfOffline()) return;
     setCheckingReplyId(notification.id);
     const exists = await commentReplyExists(postId, targetId);
     setCheckingReplyId(null);

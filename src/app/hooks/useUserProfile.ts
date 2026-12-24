@@ -2,7 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { getUserProfile } from "@/services/profile.services";
 import { useHasSession } from "@/app/hooks/useHasSession";
 
-export const USER_PROFILE_QUERY_KEY = ["user-profile"];
+import { USER_PROFILE_QUERY_KEY } from "@/lib/queryKeys";
+
+export { USER_PROFILE_QUERY_KEY };
 
 // Subset of the user profile response surface the UI cares about. Loose
 // because the backend response carries many other fields we don't strictly

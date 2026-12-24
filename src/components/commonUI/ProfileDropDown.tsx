@@ -11,9 +11,6 @@ import styles from "../../_assets/style/style.module.css";
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { signOut } from "next-auth/react";
-import { clearAllListingState } from "@/app/hooks/useListingState";
-import { clearAiSummaryDrafts } from "@/lib/aiSummaryDraft";
 import Avatar from "./Avatar";
 import { useTheme, type ThemePreference, themePreferenceToApi } from "@/context/ThemeContext";
 import { Sun, Moon, Monitor, Trash2, AlertCircle, Mail, ShieldCheck, LogOut, Lock, TriangleAlert } from "lucide-react";
@@ -22,11 +19,13 @@ import { Tooltip } from "@mui/material";
 import { useUpdateProfile } from "@/app/hooks/useUpdateProfile";
 import { buildProfilePreservePayload } from "@/services/profile.services";
 import { toast } from "react-toastify";
+import { blockIfOffline, showRequestError } from "@/lib/offlineToast";
 import ConfirmModal from "./ConfirmModal";
 import ChangePasswordModal from "./ChangePasswordModal";
 import { deleteAccount } from "@/services/auth.services";
 import { useAuthGate } from "@/app/hooks/useAuthGate";
 import { authUrlWithCallback } from "@/lib/callbackUrl";
+import { logoutEverywhere } from "@/lib/logout";
 
 
 interface ProfileDropdownProps {
@@ -211,19 +210,7 @@ export default function ProfileDropdown({
 
       toast.success("Account deleted successfully.");
 
-      try {
-        await fetch("/api/auth/logout", {
-          method: "POST",
-          credentials: "include",
-        });
-      } catch (logoutErr) {
-        console.warn("Post-delete logout cleanup failed:", logoutErr);
-      }
-
-      queryClient.clear();
-      clearAllListingState();
-      clearAiSummaryDrafts();
-      await signOut({ redirect: false });
+      await logoutEverywhere(queryClient, { force: true });
 
       setIsTypeDeleteModalOpen(false);
       setDeleteConfirmText("");
@@ -233,9 +220,7 @@ export default function ProfileDropdown({
       const status = err?.status;
       if (status === 401) {
         toast.error("Your session has expired. Please log in again.");
-        queryClient.clear();
-        clearAllListingState();
-        await signOut({ redirect: false });
+        await logoutEverywhere(queryClient, { force: true });
         router.replace("/auth");
         return;
       }
@@ -245,39 +230,22 @@ export default function ProfileDropdown({
         );
         return;
       }
-      toast.error(err?.message || "Failed to delete account. Please try again.");
+      showRequestError(err, err?.message || "Failed to delete account. Please try again.");
     } finally {
       setIsDeleting(false);
     }
   };
 
   const handleLogout = async () => {
+    if (blockIfOffline()) return;
     try {
       setIsLoggingOut(true);
 
-      /* ---------------- BACKEND LOGOUT ---------------- */
-      await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "include",
-      });
-
-      /* ---------------- CLEAR TANSTACK CACHE ---------------- */
-      queryClient.clear();
-
-      /* ---------------- CLEAR AI SUMMARY DRAFTS ---------------- */
-      // Drop the Dan AI builder's saved chat so the next login starts fresh
-      // (otherwise the old chat is restored and the CV flow is skipped).
-      clearAiSummaryDrafts();
-
-      /* ---------------- NEXTAUTH SIGNOUT ---------------- */
-      await signOut({
-        redirect: false, // prevent double navigation
-      });
-
-      /* ---------------- REDIRECT ---------------- */
+      await logoutEverywhere(queryClient);
       router.replace("/auth");
     } catch (err) {
       console.error("Logout error:", err);
+      showRequestError(err, "Could not log out. Please try again.");
     } finally {
       setIsLoggingOut(false);
       // Close the logout confirmation (ConfirmModal doesn't auto-close on

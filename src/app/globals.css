@@ -2676,6 +2676,22 @@ select {
   border-bottom-color: transparent !important;
 }
 
+/* Verify Code / Reset Password on phones: drop the card's 700px floor and the
+   large gaps, so the code boxes and the button fit on short screens. Scoped to
+   the two pages that set `auth-code`. */
+@media screen and (max-width: 767px) {
+  .content-signup-card.auth-code {
+    min-height: auto;
+  }
+  .auth-code .form-subtitle.verification-subtitle {
+    margin-top: 20px;
+    margin-bottom: 12px;
+  }
+  .auth-code .auth-code-boxes {
+    margin-top: 20px;
+  }
+}
+
 /* Login / Sign up page minimum width: below 360px the card no longer
    squeezes (the Sign up / Log in toggle and fields overlapped) - the page
    keeps its 360px layout and scrolls sideways. Scoped to the page that has

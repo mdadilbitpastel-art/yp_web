@@ -25,6 +25,7 @@
 
 import { clearOnboardingDraft } from "@/lib/onboardingDraft";
 import { clearAiSummaryDrafts } from "@/lib/aiSummaryDraft";
+import { endSession } from "@/lib/logoutSync";
 
 const TAB_KEY = "yp:onboarding:tab";
 const CLAIM_COOKIE = "yp_onboarding_tab";
@@ -97,7 +98,7 @@ export async function endStaleOnboardingSession(): Promise<void> {
   clearAiSummaryDrafts();
 
   try {
-    await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    await endSession();
   } catch {
     // Offline — the redirect below still gets the user off the stepper.
   }

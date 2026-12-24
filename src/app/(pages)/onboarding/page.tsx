@@ -207,7 +207,7 @@ export default function StepperForm() {
   // httpOnly access/refresh cookies, so `session === null` alone must not hold
   // the skeleton (it did, and the form never appeared for them). Same cached
   // query useUserProfile already uses — no extra request.
-  const { data: hasSession } = useHasSession();
+  const { data: hasSession, isPending: isSessionCheckPending } = useHasSession();
 
   // Show the skeleton (not the form) until we know the form should appear:
   // tab guard undecided / tearing down, next-auth or cookie session check
@@ -216,7 +216,7 @@ export default function StepperForm() {
   const isPageLoading =
     tabOwnsStepper !== true ||
     session === undefined ||
-    hasSession === undefined ||
+    isSessionCheckPending ||
     (session === null && hasSession !== true) ||
     userProfileLoading;
 
@@ -1224,7 +1224,7 @@ export default function StepperForm() {
   const profileLastName = userProfile?.data?.last_name;
   // Hold the name prefill until the profile request has settled: only blanks
   // are filled, so a guess made from the full name would never be corrected.
-  const isNameSourceReady = hasSession !== undefined && !userProfileLoading;
+  const isNameSourceReady = !isSessionCheckPending && !userProfileLoading;
 
   useEffect(() => {
     const { fullName, email, phone } = resolveUserData();

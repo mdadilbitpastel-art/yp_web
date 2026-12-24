@@ -2,24 +2,22 @@
 import React, { useEffect, useState } from "react";
 import AuthBackground from "@/components/authentication/AuthBackground";
 import AuthCard from "@/components/authentication/AuthCard";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
+import { showRequestError } from "@/lib/offlineToast";
 import Link from "next/link";
 import { resetPassword } from "@/services/auth.services";
 import { resendOtp } from "@/services/auth.services";
+import { maskEmail, maskPhone } from "@/lib/maskContact";
+import { clearPendingContact } from "@/lib/pendingContact";
+import { usePendingContact } from "@/app/hooks/usePendingContact";
 
 import { Eye, EyeOff, Info } from "lucide-react";
 
 import Tooltip from "../commonUI/ToolTip";
 import { set } from "date-fns";
 
-interface OtpVerificationProps {
-  contact?: string;
-}
-
-export default function ResetPassword({
-  contact = "your email/phone",
-}: OtpVerificationProps) {
+export default function ResetPassword() {
   const PASSWORD_RULES = [
     "At least 8 characters",
     "At least one uppercase letter (A-Z)",
@@ -66,33 +64,14 @@ export default function ResetPassword({
   }, [resendTimer]);
 
   const router = useRouter();
-  const searchParams = useSearchParams();
-
-  const qEmail = searchParams.get("email");
-  const qPhone = searchParams.get("phone");
-
-  // Mask helpers
-  const maskPhone = (phone: string) => {
-    const last4 = phone.slice(-4);
-    return "****" + last4;
-  };
-
-  const maskEmail = (email: string) => {
-    const [name, domain] = email.split("@");
-    const extension = domain.substring(domain.lastIndexOf("."));
-
-    const visible = name.slice(0, 3);
-    const masked = "*".repeat(name.length - 3);
-
-    return `${visible}${masked}${extension}`;
-  };
+  const contact = usePendingContact("reset", "/auth/forgot-password");
 
   let maskedContact = "your contact";
 
-  if (qEmail) {
-    maskedContact = maskEmail(qEmail);
-  } else if (qPhone) {
-    maskedContact = maskPhone(qPhone);
+  if (contact?.email) {
+    maskedContact = maskEmail(contact.email);
+  } else if (contact?.phone) {
+    maskedContact = maskPhone(contact.phone);
   }
 
   /* Autofocus on 1st OTP box */
@@ -175,8 +154,11 @@ export default function ResetPassword({
     setLoading(true);
 
     try {
-      const userId = searchParams.get("userId") || "";
-      const response = await resetPassword(userId, otpValue, newPassword);
+      const response = await resetPassword(
+        contact?.userId ?? "",
+        otpValue,
+        newPassword,
+      );
 
       // The action reports a rejected reset (wrong/expired OTP, …) as a value;
       // hand it to the catch below so it surfaces the backend's message.
@@ -184,13 +166,15 @@ export default function ResetPassword({
         throw new Error(response.message);
       }
 
+      clearPendingContact("reset");
       toast.success(response?.message || "Password reset successfully!");
       // Land on Login, not the Sign Up default — the user has just set a new
       // password and the next step is signing in with it.
       router.push("/auth?tab=login");
     } catch (error) {
       console.error("Error in resetting password:", error);
-      toast.error(
+      showRequestError(
+        error,
         (error as Error)?.message ||
           "Failed to reset password. Please try again.",
       );
@@ -204,22 +188,10 @@ export default function ResetPassword({
   const handleResendOtp = async () => {
     if (isResending || resendTimer > 0) return;
 
-    const email = searchParams.get("email");
-    const phone = searchParams.get("phone");
-    const userId = searchParams.get("userId");
+    const identifier = contact?.email ? "email" : "phone";
+    const value = contact?.email || contact?.phone;
 
-    let identifier: "email" | "phone" | undefined;
-    let value: string | undefined;
-
-    if (email) {
-      identifier = "email";
-      value = email;
-    } else if (phone) {
-      identifier = "phone";
-      value = phone;
-    }
-
-    if (!identifier || !value) {
+    if (!value) {
       toast.error("Contact information not found");
       return;
     }
@@ -231,11 +203,11 @@ export default function ResetPassword({
         "FORGOT_PASSWORD",
         identifier,
         value,
-        userId || undefined,
+        contact?.userId,
       );
 
-      if (!res || res.status === "failed") {
-        toast.error(res?.message || "Failed to resend OTP");
+      if (!res || res.status === "ERROR") {
+        showRequestError(null, res?.message || "Failed to resend OTP");
         setResendTimer(0);
         setIsResending(false);
         return;
@@ -248,7 +220,7 @@ export default function ResetPassword({
 
       setResendTimer(90);
     } catch (error: any) {
-      toast.error(error.message || "Unexpected error occurred");
+      showRequestError(error, error.message || "Unexpected error occurred");
       setResendTimer(0);
       setIsResending(false);
     }
@@ -277,7 +249,7 @@ export default function ResetPassword({
 
   return (
     <AuthBackground>
-      <AuthCard>
+      <AuthCard className="auth-code">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -307,7 +279,7 @@ export default function ResetPassword({
         </p>
 
         {/* OTP Inputs */}
-        <div className="max-w-[365px] mt-[55px] ml-auto mr-auto">
+        <div className="max-w-[365px] mt-[55px] ml-auto mr-auto auth-code-boxes">
           <div className="flex justify-center gap-2">
             {otp.map((digit, index) => (
               <input

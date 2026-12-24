@@ -3,10 +3,11 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "react-toastify";
+import { blockIfOffline, showRequestError } from "@/lib/offlineToast";
 import { Eye, EyeOff, Info, User, LockKeyhole, Mail } from "lucide-react";
 import Tooltip from "../commonUI/ToolTip";
+import { savePendingContact } from "@/lib/pendingContact";
 import { readCallbackUrl, appendCallbackUrl } from "@/lib/callbackUrl";
-import { isBrowserOffline, isNetworkError, NO_INTERNET_MESSAGE } from "@/lib/networkError";
 import { isValidSignupEmail } from "@/lib/signupEmail";
 
 const PASSWORD_MISMATCH_MESSAGE = "Passwords do not match";
@@ -269,10 +270,7 @@ export default function SignupPage() {
     // so everything the user typed stays in the fields. (On localhost the BFF
     // route is still reachable offline, so this check is needed on top of the
     // catch below.)
-    if (isBrowserOffline()) {
-      toast.error(NO_INTERNET_MESSAGE);
-      return;
-    }
+    if (blockIfOffline()) return;
 
     // console.log("Form data validated, submitting...", formData);
 
@@ -302,27 +300,16 @@ export default function SignupPage() {
 
       // console.log("Signup response:", data);
 
-      const purpose = "SIGNUP";
-
-      const email = formData.email?.trim() || "";
-      const phone = formData.phone?.trim() || "";
-
-      const userId = data?.data?.data?.user?.id || null;
-
-      // console.log("userId: ", userId);
-
-      const params = new URLSearchParams();
-      if (userId) params.append("uid", userId);
-      if (purpose) params.append("purpose", purpose);
-      if (email) params.append("email", email);
-      if (phone) params.append("phone", phone);
-      appendCallbackUrl(params, callbackUrl);
-
-      // console.log("Sign up params: ", params);
-
       if (res.status === 201 || data?.status === "SUCCESS") {
         // toast.success(data?.message || 'Account created successfully!')
         toast.success("Verification code sent successfully!");
+        savePendingContact("verify", {
+          email: formData.email.trim() || undefined,
+          phone: formData.phone.trim() || undefined,
+          userId: data?.data?.data?.user?.id,
+        });
+        const params = new URLSearchParams({ purpose: "SIGNUP" });
+        appendCallbackUrl(params, callbackUrl);
         // Optionally clear form or redirect to login
         router.replace(`/auth/verify?${params.toString()}`);
         // setIsLogin(true);
@@ -339,7 +326,8 @@ export default function SignupPage() {
       }
 
       // Generic backend error
-      toast.error(
+      showRequestError(
+        null,
         data?.message || `Signup failed (${res.status}). Please try again.`,
       );
       // setErrors((prev) => ({
@@ -350,11 +338,7 @@ export default function SignupPage() {
       console.error("Signup error:", err);
       // Network failure (e.g. connection dropped mid-request): show a clear
       // message instead of the browser's raw "Failed to fetch".
-      toast.error(
-        isNetworkError(err)
-          ? NO_INTERNET_MESSAGE
-          : err?.message || "An unexpected error occurred.",
-      );
+      showRequestError(err, err?.message || "An unexpected error occurred.");
       // setErrors((prev) => ({
       //   ...prev,
       //   contact: err?.message || "Unexpected error",
@@ -373,7 +357,7 @@ export default function SignupPage() {
   };
 
   return (
-    <form onSubmit={handleFormSubmit}>
+    <form method="post" onSubmit={handleFormSubmit}>
       {/* <AuthBackground>
       <AuthCard> */}
       {/* <div className='form-title-area'>

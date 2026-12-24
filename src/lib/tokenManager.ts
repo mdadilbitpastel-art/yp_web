@@ -2,7 +2,9 @@
 import { signOut } from "next-auth/react";
 import { authUrlWithCallback } from "@/lib/callbackUrl";
 import { isAccountOnlyPath } from "@/lib/publicRoutes";
-import { clearAiSummaryDrafts } from "@/lib/aiSummaryDraft";
+import { clearSavedUserState } from "@/lib/logout";
+import { endSession, notifySessionExpiredHere } from "@/lib/logoutSync";
+import { UnauthenticatedError } from "@/lib/authError";
 
 /* ------------------------------------------------------------------
    Same force-logout as axios.ts
@@ -13,7 +15,7 @@ const forceLogout = async () => {
   console.warn("🔐 Both tokens invalid — clearing session");
 
   try {
-    await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    await endSession();
   } catch (e) {
     console.error("Logout API error:", e);
   }
@@ -24,8 +26,9 @@ const forceLogout = async () => {
     console.error("NextAuth signOut error:", e);
   }
 
-  // Dan AI builder draft — an expired session must not resurrect the old chat.
-  clearAiSummaryDrafts();
+  // Saved searches and the Dan AI builder draft — an expired session must not resurrect the old chat.
+  clearSavedUserState();
+  notifySessionExpiredHere();
 
   // Only bounce to /auth from pages that REQUIRE login. On public pages let the
   // visitor stay and keep browsing anonymously — never redirect off a public page.
@@ -83,7 +86,8 @@ export const ensureValidToken = async (): Promise<void> => {
       // A refresh token existed but the backend rejected it → real expiry.
       console.error("❌ Refresh token invalid — clearing session");
       await forceLogout();
-      throw new Error("Session expired. Please log in again.");
+      // Tagged, so call sites open the login prompt.
+      throw new UnauthenticatedError("Session expired. Please log in again.");
     }
   }
 };

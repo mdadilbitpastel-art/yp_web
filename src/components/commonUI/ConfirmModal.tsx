@@ -83,13 +83,15 @@ export default function ConfirmModal ({
 
   // Close on Escape key
   useEffect(() => {
-    if (!isOpen) return
+    // While the action runs the buttons are disabled; Escape and the backdrop
+    // must not dismiss the modal half-way either.
+    if (!isOpen || isLoading) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
+  }, [isOpen, isLoading, onClose])
 
   // Lock background scroll. Restore whatever was set before instead of blanket
   // clearing it — this modal can stack on top of a Radix dialog (e.g. the
@@ -208,7 +210,7 @@ export default function ConfirmModal ({
         // dialog: that dialog sets `pointer-events: none` on <body>, which we
         // would otherwise inherit and become unclickable.
         style={{ zIndex: 9999, pointerEvents: 'auto' }}
-        onClick={onClose}
+        onClick={isLoading ? undefined : onClose}
       >
         <div
           className={`relative rounded-2xl p-6 w-[90%] max-w-sm glass-effect-modal bg-slate-900 confirm-modal${

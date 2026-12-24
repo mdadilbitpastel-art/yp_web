@@ -7,6 +7,7 @@ import AuthBackground from "./AuthBackground";
 import AuthCard from "./AuthCard";
 import ToggleBtn from "./ToggelBtn";
 import { toast } from "react-toastify";
+import { blockIfOffline, showRequestError } from "@/lib/offlineToast";
 import { Switch } from "@/components/ui/switch";
 import Link from "next/link";
 import { Eye, EyeOff, Info, LockKeyhole, Mail } from "lucide-react";
@@ -14,6 +15,10 @@ import { Eye, EyeOff, Info, LockKeyhole, Mail } from "lucide-react";
 import Tooltip from "../commonUI/ToolTip";
 import { appendCallbackUrl, readCallbackUrl } from "@/lib/callbackUrl";
 import { getLoginOutcome } from "@/lib/loginOutcome";
+import { isValidLoginEmail } from "@/lib/loginEmail";
+import { savePendingContact } from "@/lib/pendingContact";
+import { clearUserCache } from "@/lib/userCache";
+import { useQueryClient } from "@tanstack/react-query";
 
 // import PhoneInput, { parsePhoneNumber } from 'react-phone-number-input';
 
@@ -68,6 +73,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
 
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const callbackUrl = readCallbackUrl(searchParams);
 
@@ -160,9 +166,7 @@ export default function LoginPage() {
 
         if (/[A-Z]/.test(domain)) {
           newErrors.email = "Email domain must be lowercase";
-        } else if (
-          !/^[^\s@]+@[a-z0-9.-]+\.[a-z]{2,3}(\.[a-z]{2,3})?$/.test(email)
-        ) {
+        } else if (!isValidLoginEmail(email)) {
           newErrors.email = "Please enter a valid email address";
         }
       }
@@ -212,6 +216,9 @@ export default function LoginPage() {
     // }
 
     if (validateForm()) {
+      // Offline: nothing is sent and the typed details stay in the form.
+      if (blockIfOffline()) return;
+
       setIsLoading(true);
       // console.log(
         // "Sending OTP to:",
@@ -235,8 +242,8 @@ export default function LoginPage() {
 
         if (!res.ok) {
           setIsLoading(false);
-          toast.error(data?.message || "Failed to send verification code. Please try again.");
-          setLoginData({ email: "", phone: "", password: "" });
+          // The typed details stay, so a typo can be corrected.
+          showRequestError(null, data?.message || "Unable to log in. Please try again.");
           return;
         }
 
@@ -246,8 +253,12 @@ export default function LoginPage() {
 
         // Logged in (tokens issued) → go directly to home or onboarding
         if (outcome === "complete") {
+          // The button stays disabled while the next page loads, so a second
+          // click can't start another login.
           toast.success("Login successful!");
-          setIsLoading(false);
+          // Whoever used this tab before (their session may have just expired)
+          // must not leave data behind: this is no page reload.
+          clearUserCache(queryClient);
           // The API may send "1" or 1 (the login route accepts both).
           if (String(isProfileCompleted) === "1") {
             router.replace(callbackUrl ?? "/home");
@@ -259,45 +270,29 @@ export default function LoginPage() {
 
         // Only open the OTP page when the backend actually asked for a code.
         if (outcome !== "otp_required") {
+          setIsLoading(false);
           toast.error("Unable to log in. Please try again.");
           return;
         }
 
-        const contactInfo = loginData.email || loginData.phone;
-        // console.log("OTP sent to: ", contactInfo);
-
-        const userId = data?.data?.user?.id;
-        const email = loginData.email || "";
-        const phone = loginData.phone || "";
-
-        // console.log("Params during login", userId, email, phone);
-
-        const purpose = "TWO_FACTOR";
-
-        const params = new URLSearchParams();
-
-        if (email) params.append("email", email);
-        if (phone) params.append("phone", phone);
-        if (userId) params.append("uid", userId);
-        if (purpose) params.append("purpose", purpose);
+        savePendingContact("verify", {
+          email: loginData.email.trim() || undefined,
+          phone: loginData.phone.trim() || undefined,
+          userId: data?.data?.user?.id,
+        });
+        const params = new URLSearchParams({ purpose: "TWO_FACTOR" });
         appendCallbackUrl(params, callbackUrl);
-
-        // console.log("Login params: ", params);
 
         toast.success(
           "Verification code sent successfully"
         );
 
         router.replace(`/auth/verify?${params.toString()}`);
-
-        setIsLoading(false);
         // setLoginData({ email: "", phone: "", password: "" });
       } catch (error) {
         setIsLoading(false);
-        toast.error("Network error. Please try again.");
+        showRequestError(error, "Network error. Please try again.");
         console.error("Error during login API call:", error);
-      } finally {
-        setIsLoading(false);
       }
     }
   };
@@ -317,7 +312,11 @@ export default function LoginPage() {
   };
 
   return (
-    <form onSubmit={handleFormSubmit}>
+    // noValidate: our own messages show for every bad email, not the browser's.
+    // method="post": Enter pressed before the page's JavaScript has loaded makes
+    // the browser submit the form itself; its default (GET) would put the
+    // password in the address bar, the history and the server logs.
+    <form method="post" onSubmit={handleFormSubmit} noValidate>
     {/* // <AuthBackground>
     //   <AuthCard> */}
         {/* <div className="form-title-area">
@@ -369,6 +368,7 @@ export default function LoginPage() {
               <input
                 type="email"
                 name="email"
+                autoComplete="username"
                 value={loginData.email}
                 onChange={handleChange}
                 disabled={loginData.phone.length > 0}
@@ -430,6 +430,7 @@ export default function LoginPage() {
               <input
                 type={showPassword ? "text" : "password"}
                 name="password"
+                autoComplete="current-password"
                 value={loginData.password}
                 onChange={handleChange}
                 className={`w-full pl-11 pr-10 py-3 border-2 rounded-xl transition-all
@@ -441,6 +442,7 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-white hover:text-gray-200 transition cursor-pointer"
               >
                 {showPassword ? (
