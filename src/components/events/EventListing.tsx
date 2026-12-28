@@ -493,9 +493,8 @@ const EventListing = () => {
                     <h1
                       className={styles.eventListing_main_section_title}
                       style={isLight ? { color: '#040F1F' } : undefined}
-                      // activeTab is restored from sessionStorage on the client
-                      // (client-only) so this heading differs from the SSR
-                      // default. Recoverable; suppress the hydration warning.
+                      // The one-shot "open My Bookings" note can make this heading
+                      // differ from the server's; suppress the hydration warning.
                       suppressHydrationWarning
                     >
                       {activeTab === 'all' ? 'All Events' : 'My Bookings'}
@@ -709,11 +708,9 @@ const EventListing = () => {
                             {isNarrowingBookings ? 'No bookings found' : 'No bookings yet'}
                           </p>
                           <p style={{ color: isLight ? '#555' : 'rgb(144 161 185)', margin: 0, fontSize: '12px' }}>
-                            {!isNarrowingBookings
-                              ? 'Events you book will appear here'
-                              : hasBookingFilters
-                                ? 'Try adjusting your search or filters'
-                                : 'Try adjusting your search'}
+                            {isNarrowingBookings
+                              ? 'Try adjusting your search'
+                              : 'Events you book will appear here'}
                           </p>
                         </div>
                       </div>

@@ -1,5 +1,6 @@
 'use client'
 import { useCallback, useEffect, useRef } from 'react'
+import { getDocLoadId } from '@/lib/documentLoad'
 
 type Options = {
   /** Delay before the first restore attempt. Default 120ms. */
@@ -13,24 +14,6 @@ type Options = {
    * consumers.
    */
   resetOnReload?: boolean
-}
-
-/**
- * Identifier for the current document load. Module scope is re-evaluated on
- * every full page load (hard refresh, fresh navigation) but persists across
- * SPA route changes, so it cleanly distinguishes "scroll saved this session"
- * from "scroll left over from a previous load". `performance.timeOrigin` is
- * stable within a document and differs across loads.
- */
-let cachedDocLoadId: string | null = null
-function getDocLoadId(): string {
-  if (cachedDocLoadId == null) {
-    cachedDocLoadId =
-      typeof performance !== 'undefined' && performance.timeOrigin
-        ? String(performance.timeOrigin)
-        : String(Date.now())
-  }
-  return cachedDocLoadId
 }
 
 /**

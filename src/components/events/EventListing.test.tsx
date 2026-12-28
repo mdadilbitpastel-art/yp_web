@@ -20,6 +20,7 @@ vi.mock("@/services/events.services", () => ({
   getMyBookings: m.bookings,
 }));
 
+import { getEvents } from "@/services/events.services";
 import EventListing from "./EventListing";
 
 const many = (n: number) => Array.from({ length: n }, (_, i) => ({
@@ -99,7 +100,7 @@ describe("My Bookings", { timeout: 20_000 }, () => {
     await screen.findByText("My Bookings (25)");
     fireEvent.click(screen.getByText("only free"));
     expect(await screen.findByText("No bookings found")).toBeTruthy();
-    expect(screen.getByText("Try adjusting your search or filters")).toBeTruthy();
+    expect(screen.getByText("Try adjusting your search")).toBeTruthy();
     expect(screen.getByText("My Bookings (0)")).toBeTruthy();
   });
 
@@ -120,5 +121,40 @@ describe("My Bookings", { timeout: 20_000 }, () => {
     search("zzz");
     await new Promise((resolve) => setTimeout(resolve, 700));
     expect(await screen.findByText("My Bookings (25)")).toBeTruthy();
+  });
+
+  it("signed out: a filter gets the no-results message too", async () => {
+    m.session.mockImplementation(async () => Response.json({ authenticated: false }));
+    show();
+    await screen.findByText("No bookings yet");
+    fireEvent.click(screen.getByText("only free"));
+    expect(await screen.findByText("No bookings found")).toBeTruthy();
+    expect(screen.getByText("Try adjusting your search")).toBeTruthy();
+  });
+
+  it("a reload starts on All Events without the old search, filters and sort", async () => {
+    sessionStorage.clear();
+    const old = {
+      activeTab: "bookings",
+      searchByTab: { all: "Insight", bookings: "Insight" },
+      sortBy: "z_to_a",
+      selectedFilters: { event_type: ["0"], company_id: [], pricing_type: [] },
+    };
+    sessionStorage.setItem("yp:listing:event-list:state", JSON.stringify({ docLoadId: "earlier load", value: old }));
+    show();
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("All Events");
+    expect((screen.getByPlaceholderText("Search") as HTMLInputElement).value).toBe("");
+    await waitFor(() => expect(getEvents).toHaveBeenCalledWith(expect.objectContaining({ limit: 10, sort_by: "recently_added" })));
+    expect(getEvents).not.toHaveBeenCalledWith(expect.objectContaining({ sort_by: "z_to_a" }));
+  });
+
+  it("coming back in the same page load keeps the tab and the search", async () => {
+    const { unmount } = show();
+    await screen.findByText("My Bookings (25)");
+    search("event 7");
+    unmount();
+    show();
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("My Bookings");
+    expect((screen.getByPlaceholderText("Search") as HTMLInputElement).value).toBe("event 7");
   });
 });

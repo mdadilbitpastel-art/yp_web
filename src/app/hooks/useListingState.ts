@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useState, useSyncExternalStore } from 'react'
+import { useCallback, useState } from 'react'
+import { getDocLoadId } from '@/lib/documentLoad'
 
 /**
  * Persists listing UI state (active tab, search text, applied filters, etc.)
@@ -27,22 +28,15 @@ export function useListingState<T>(
 ): [T, (next: T | ((prev: T) => T)) => void] {
   const storageKey = `yp:listing:${key}:state`
 
-  // True only while React hydrates server-rendered HTML (full page load /
-  // reload); false on client-side navigation (e.g. Back from a detail page).
-  // The server cannot read sessionStorage, so during hydration the state must
-  // be `defaults` like the server rendered — otherwise a restored tab renders
-  // different markup and React throws a hydration mismatch. The stored state
-  // is NOT applied later either: every listing seeds its own useState from
-  // this value on first render, so a late restore would only half-apply.
-  // Result: Back (client navigation) restores the listing as before; a full
-  // reload starts the listing from its defaults.
-  const isHydrating = useSyncExternalStore(
-    noopSubscribe,
-    () => false,
-    () => true,
-  )
+  // Only state saved during THIS page load is restored: Back from a detail page
+  // (client-side navigation) restores the listing, a reload starts it from
+  // `defaults`. Do not rely on "is React hydrating?" for this: when a page's
+  // Suspense boundary gets an update before it has hydrated, React renders it
+  // on the client instead, and the state from before the reload came back.
+  // The first render after a page load always equals the server's (`defaults`),
+  // so there is no hydration mismatch either.
   const [state, setStateInternal] = useState<T>(() =>
-    isHydrating ? defaults : readStored(storageKey, defaults),
+    readStored(storageKey, defaults),
   )
 
   const setState = useCallback(
@@ -51,7 +45,10 @@ export function useListingState<T>(
         const value =
           typeof next === 'function' ? (next as (p: T) => T)(prev) : next
         try {
-          window.sessionStorage.setItem(storageKey, JSON.stringify(value))
+          window.sessionStorage.setItem(
+            storageKey,
+            JSON.stringify({ docLoadId: getDocLoadId(), value }),
+          )
         } catch {}
         return value
       })
@@ -62,14 +59,14 @@ export function useListingState<T>(
   return [state, setState]
 }
 
-const noopSubscribe = () => () => {}
-
 function readStored<T>(storageKey: string, defaults: T): T {
   if (typeof window === 'undefined') return defaults
   try {
     const raw = window.sessionStorage.getItem(storageKey)
     if (!raw) return defaults
-    return mergeDefaults(defaults, JSON.parse(raw))
+    const saved = JSON.parse(raw)
+    if (saved?.docLoadId !== getDocLoadId()) return defaults
+    return mergeDefaults(defaults, saved.value)
   } catch {
     return defaults
   }
