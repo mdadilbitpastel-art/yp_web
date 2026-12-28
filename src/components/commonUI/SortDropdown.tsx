@@ -78,6 +78,24 @@ const SortDropdown: React.FC<SortDropdownProps> = ({
     triggerRef.current?.focus({ preventScroll: true })
   }
 
+  // Arrow Up / Down, Home and End walk through the options of all groups.
+  const moveFocus = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const options = Array.from(
+      e.currentTarget.querySelectorAll<HTMLElement>('[role="option"]'),
+    )
+    const current = options.indexOf(document.activeElement as HTMLElement)
+    const last = options.length - 1
+    const target = {
+      ArrowDown: Math.min(current + 1, last),
+      ArrowUp: Math.max(current - 1, 0),
+      Home: 0,
+      End: last,
+    }[e.key]
+    if (target === undefined) return
+    e.preventDefault()
+    options[target]?.focus()
+  }
+
   const accent = isLight ? '#356FEE' : '#20BDFF'
   const accentTint = isLight ? 'rgba(53,111,238,0.08)' : 'rgba(32,189,255,0.08)'
   const panelBg = isLight ? '#F4F6FF' : 'rgba(29,47,71,1)'
@@ -142,6 +160,7 @@ const SortDropdown: React.FC<SortDropdownProps> = ({
           role="dialog"
           onKeyDown={e => {
             if (e.key === 'Escape') closeToTrigger()
+            else moveFocus(e)
           }}
           style={{
             position: 'fixed',

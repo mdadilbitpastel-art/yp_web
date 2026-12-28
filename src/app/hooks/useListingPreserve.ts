@@ -278,5 +278,12 @@ export function useListingPreserve(key: string, opts: Options = {}) {
     persistNow(true)
   }, [persistNow])
 
-  return { saveBeforeNavigate, setScrollContainer }
+  /** The list now shows something else (new search, filter...): go to its top. */
+  const resetScroll = useCallback(() => {
+    cancelPendingRestore()
+    writeY(0)
+    if (elRef.current) elRef.current.scrollTop = 0
+  }, [cancelPendingRestore, writeY])
+
+  return { saveBeforeNavigate, setScrollContainer, resetScroll }
 }

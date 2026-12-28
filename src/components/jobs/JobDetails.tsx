@@ -13,6 +13,7 @@ import DetailNotFound from '../commonUI/DetailNotFound'
 import { useState, useEffect, useRef, useMemo, Key } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'react-toastify'
+import { useSaveJob } from '@/app/hooks/useSaveJob'
 import { showRequestError } from '@/lib/offlineToast'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getTimeAgo } from '@/helpers/getTimeAgo'
@@ -20,8 +21,6 @@ import ProfileImagePreview from '../commonUI/ProfileImagePreview'
 import Link from 'next/link'
 import {
   fetchJobDetails,
-  saveJob,
-  unsaveJob,
   applyJob,
   fetchSimilarJobs
 } from '@/services/jobs.services'
@@ -60,8 +59,6 @@ export default function JobDetails ({ jobId }: Props) {
   const [companyJobsPage, setCompanyJobsPage] = useState(1)
   const [allCompanyJobs, setAllCompanyJobs] = useState<any[]>([])
   const [hasMoreJobs, setHasMoreJobs] = useState(true)
-  const [savingJobIds, setSavingJobIds] = useState<Set<string>>(new Set())
-  const [unsavingJobIds, setUnsavingJobIds] = useState<Set<string>>(new Set())
   const [applyingJobIds, setApplyingJobIds] = useState<Set<string>>(new Set())
   const [jobRoleModalOpen, setJobRoleModalOpen] = useState(false)
   // Position the Job Role tooltip via a portal so it isn't clipped by the
@@ -210,193 +207,6 @@ export default function JobDetails ({ jobId }: Props) {
     return () => observer.disconnect()
   }, [hasMoreJobs, companyJobsLoading, uniqueCompanyJobs.length])
 
-  /* ---------------- SAVE JOB MUTATION WITH OPTIMISTIC UPDATE ---------------- */
-  const saveJobMutation = useMutation({
-    // FIX: Added ensureValidToken to saveJobMutation (was missing, present in unsave/apply)
-    mutationFn: async (id: string) => {
-      await ensureValidToken()
-      return saveJob({ id })
-    },
-
-    onMutate: async id => {
-      setSavingJobIds(prev => new Set(prev).add(id))
-
-      await queryClient.cancelQueries({ queryKey: ['job-details', id] })
-      await queryClient.cancelQueries({
-        queryKey: ['similar-jobs', job?.data?.id]
-      })
-
-      const prevJobDetails = queryClient.getQueryData<any>(['job-details', id])
-      const prevSimilarJobs = queryClient.getQueryData<any>([
-        'similar-jobs',
-        job?.data?.id
-      ])
-
-      // Optimistically update allCompanyJobs state
-      setAllCompanyJobs(prev =>
-        prev.map(job => (job.id === id ? { ...job, saved_jobs: '1' } : job))
-      )
-
-      // Optimistically update job-details
-      queryClient.setQueryData(['job-details', id], (old: any) => {
-        if (!old) return old
-        return {
-          ...old,
-          data: {
-            ...old.data,
-            saved_jobs: '1'
-          }
-        }
-      })
-
-      // Optimistically update similar-jobs list
-      queryClient.setQueryData(
-        ['similar-jobs', job?.data?.id, companyJobsPage],
-        (old: any) => {
-          if (!old) return old
-          return {
-            ...old,
-            jobs: (old.jobs || []).map((j: any) =>
-              j.id === id ? { ...j, saved_jobs: '1' } : j
-            )
-          }
-        }
-      )
-
-      return { prevJobDetails, prevSimilarJobs }
-    },
-
-    onSuccess: (_, id) => {
-      setSavingJobIds(prev => {
-        const newSet = new Set(prev)
-        newSet.delete(id)
-        return newSet
-      })
-      toast.success('Job saved successfully!')
-
-      // FIX: Only invalidate save-related queries.
-      // Do NOT invalidate "job-details" or "applied-jobs" — saving a job
-      // has no effect on applied status, and invalidating those causes a
-      // refetch that overwrites the optimistic applied_jobs state.
-      queryClient.invalidateQueries({
-        queryKey: ['similar-jobs', job?.data?.id],
-        exact: false
-      })
-      queryClient.invalidateQueries({ queryKey: ['saved-jobs'] })
-    },
-
-    onError: (error, id, context: any) => {
-      setSavingJobIds(prev => {
-        const newSet = new Set(prev)
-        newSet.delete(id)
-        return newSet
-      })
-      setAllCompanyJobs(prev =>
-        prev.map(job => (job.id === id ? { ...job, saved_jobs: '0' } : job))
-      )
-      if (context?.prevJobDetails) {
-        queryClient.setQueryData(['job-details', id], context.prevJobDetails)
-      }
-      if (context?.prevSimilarJobs) {
-        queryClient.setQueryData(
-          ['similar-jobs', job?.data?.id],
-          context.prevSimilarJobs
-        )
-      }
-      if (isUnauthenticatedError(error)) openGate('save this job')
-      else showRequestError(error, 'Failed to save job')
-    }
-  })
-
-  const unsaveJobMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await ensureValidToken()
-      return unsaveJob({ id })
-    },
-
-    onMutate: async id => {
-      setUnsavingJobIds(prev => new Set(prev).add(id))
-
-      await queryClient.cancelQueries({ queryKey: ['job-details', id] })
-      await queryClient.cancelQueries({
-        queryKey: ['similar-jobs', job?.data?.id]
-      })
-
-      const prevJobDetails = queryClient.getQueryData<any>(['job-details', id])
-      const prevSimilarJobs = queryClient.getQueryData<any>([
-        'similar-jobs',
-        job?.data?.id
-      ])
-
-      // Optimistically update allCompanyJobs state
-      setAllCompanyJobs(prev =>
-        prev.map(job => (job.id === id ? { ...job, saved_jobs: '0' } : job))
-      )
-
-      queryClient.setQueryData(['job-details', id], (old: any) => {
-        if (!old) return old
-        return {
-          ...old,
-          data: {
-            ...old.data,
-            saved_jobs: '0'
-          }
-        }
-      })
-
-      queryClient.setQueryData(
-        ['similar-jobs', job?.data?.id, companyJobsPage],
-        (old: any) => {
-          if (!old) return old
-          return {
-            ...old,
-            jobs: (old.jobs || []).map((j: any) =>
-              j.id === id ? { ...j, saved_jobs: '0' } : j
-            )
-          }
-        }
-      )
-
-      return { prevJobDetails, prevSimilarJobs }
-    },
-
-    onSuccess: (_, id) => {
-      setUnsavingJobIds(prev => {
-        const newSet = new Set(prev)
-        newSet.delete(id)
-        return newSet
-      })
-      toast.success('Job removed successfully!')
-      queryClient.invalidateQueries({
-        queryKey: ['similar-jobs', job?.data?.id],
-        exact: false
-      })
-      queryClient.invalidateQueries({ queryKey: ['saved-jobs'] })
-    },
-
-    onError: (error, id, context: any) => {
-      setUnsavingJobIds(prev => {
-        const newSet = new Set(prev)
-        newSet.delete(id)
-        return newSet
-      })
-      setAllCompanyJobs(prev =>
-        prev.map(job => (job.id === id ? { ...job, saved_jobs: '1' } : job))
-      )
-      if (context?.prevJobDetails) {
-        queryClient.setQueryData(['job-details', id], context.prevJobDetails)
-      }
-      if (context?.prevSimilarJobs) {
-        queryClient.setQueryData(
-          ['similar-jobs', job?.data?.id],
-          context.prevSimilarJobs
-        )
-      }
-      if (isUnauthenticatedError(error)) openGate('remove this saved job')
-      else showRequestError(error, 'Failed to unsave job')
-    }
-  })
-
   const applyJobMutation = useMutation({
     mutationFn: async (id: string) => {
       await ensureValidToken()
@@ -492,19 +302,20 @@ export default function JobDetails ({ jobId }: Props) {
   const isSavedFlag = (v: any) => String(v) === '1'
   const isAppliedFlag = (v: any) => String(v) === '1'
 
-  const handleSave = () => {
-    ensureAuthed('save this job', () => {
-      if (isSavedFlag(job?.data?.saved_jobs)) {
-        // Unsave immediately — no confirmation needed.
-        unsaveJobMutation.mutate(jobId)
-      } else {
-        saveJobMutation.mutate(jobId)
-      }
-    })
-  }
+  const handleSave = () =>
+    toggleSave(jobId, isSavedFlag(job?.data?.saved_jobs))
 
   const { ensureCvReady, gateModal: applyGateModal } = useApplyGate()
   const { ensureAuthed, openGate, gateModal: authGateModal } = useAuthGate()
+  const { toggleSave, savingJobIds } = useSaveJob({
+    ensureAuthed,
+    openGate,
+    // The similar jobs are collected in local state, page by page.
+    onSavedChange: ({ jobId: id, saved }) =>
+      setAllCompanyJobs(prev =>
+        prev.map(j => (j.id === id ? { ...j, saved_jobs: saved ? '1' : '0' } : j))
+      )
+  })
 
   // handleApply opens job_link in a new tab and posts Apply in the same click.
   // If no job_link is present, show a confirmation modal before posting Apply.
@@ -532,17 +343,6 @@ export default function JobDetails ({ jobId }: Props) {
           title: job?.data?.title || 'this job'
         })
       })
-    })
-  }
-
-  const handleCompanyJobSave = (companyJobId: string, isSaved: boolean) => {
-    ensureAuthed('save this job', () => {
-      if (isSaved) {
-        // Unsave immediately — no confirmation needed.
-        unsaveJobMutation.mutate(companyJobId)
-      } else {
-        saveJobMutation.mutate(companyJobId)
-      }
     })
   }
 
@@ -706,7 +506,7 @@ export default function JobDetails ({ jobId }: Props) {
               {/* 1. Save / Unsave — icon button (matches the listing) */}
               <button
                 type='button'
-                disabled={savingJobIds.has(jobId) || unsavingJobIds.has(jobId)}
+                disabled={savingJobIds.includes(jobId)}
                 onClick={handleSave}
                 aria-label={
                   isSavedFlag(job?.data?.saved_jobs) ? 'Saved' : 'Save Job'
@@ -720,7 +520,7 @@ export default function JobDetails ({ jobId }: Props) {
                     : ''
                 }`}
               >
-                {savingJobIds.has(jobId) || unsavingJobIds.has(jobId) ? (
+                {savingJobIds.includes(jobId) ? (
                   <span
                     style={{
                       width: 18,
@@ -1345,16 +1145,13 @@ export default function JobDetails ({ jobId }: Props) {
                             job={companyJob}
                             isLight={isLight}
                             isSaved={isSavedFlag(companyJob.saved_jobs)}
-                            isSaveBusy={
-                              savingJobIds.has(companyJob.id) ||
-                              unsavingJobIds.has(companyJob.id)
-                            }
+                            isSaveBusy={savingJobIds.includes(companyJob.id)}
                             onCardClick={() => handleJobClick(companyJob)}
                             onCompanyClick={companyId =>
                               router.push(`/company/${companyId}`)
                             }
                             onToggleSave={() =>
-                              handleCompanyJobSave(
+                              toggleSave(
                                 companyJob.id,
                                 isSavedFlag(companyJob.saved_jobs)
                               )

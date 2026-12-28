@@ -10,13 +10,12 @@ import Image from 'next/image'
 import { MapPin } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 
 import companystyles from '@/moduleCss/comapnyDetails.module.css'
 import JobStyles from '@/moduleCss/jobDetails.module.css'
 import {
   fetchCompanyJobs,
-  saveJob,
-  unsaveJob,
   applyJob
 } from '@/services/jobs.services'
 import DefaultJobProfile from '../../../public/images/DefaultJobImage.svg'
@@ -26,6 +25,7 @@ import { useRouter } from 'next/navigation'
 import { ensureValidToken } from '@/lib/tokenManager'
 import { useApplyGate } from '@/app/hooks/useApplyGate'
 import { useAuthGate } from '@/app/hooks/useAuthGate'
+import { useSaveJob } from '@/app/hooks/useSaveJob'
 import { isUnauthenticatedError } from '@/lib/authError'
 import { useTheme } from '@/context/ThemeContext'
 import { useListingPreserve } from '@/app/hooks/useListingPreserve'
@@ -98,16 +98,12 @@ const BottomTabSection = ({
 
 
   // ==================== LOCAL STATE ====================
-  const [savingJobIds, setSavingJobIds] = React.useState<Set<string>>(new Set())
-  const [unsavingJobIds, setUnsavingJobIds] = React.useState<Set<string>>(
-    new Set()
-  )
   const [, setApplyingJobIds] = React.useState<Set<string>>(
     new Set()
   )
   const router = useRouter()
   // Store optimistic state for jobs
-  const [jobsState, setJobsState] = React.useState<Record<string, JobState>>({})
+  const [, setJobsState] = React.useState<Record<string, JobState>>({})
 
   // Query client for React Query
   const queryClient = useQueryClient()
@@ -168,188 +164,8 @@ const BottomTabSection = ({
     return () => observer.disconnect()
   }, [companyJobs.length])
 
-  // ==================== HELPER FUNCTION ====================
-  const getJobState = (companyJob: CompanyJob): JobState => {
-    if (jobsState[companyJob.id]) {
-      return jobsState[companyJob.id]
-    }
-    return {
-      saved_jobs: companyJob.saved_jobs || '0',
-      applied_jobs: companyJob.applied_jobs || '0'
-    }
-  }
-
   // ==================== QUERY KEY (shared by all mutations) ====================
   const companyJobsQueryKey = ['company-jobs', companyId, companyJobsPage]
-
-  // ==================== SAVE JOB MUTATION ====================
-  const saveJobMutation = useMutation({
-    // FIX: Added ensureValidToken (was missing, inconsistent with unsave/apply)
-
-    mutationFn: async (jobId: string) => {
-      await ensureValidToken()
-      return saveJob({ id: jobId })
-    },
-
-    onMutate: async (jobId: string) => {
-      setSavingJobIds(prev => new Set(prev).add(jobId))
-
-      await queryClient.cancelQueries({
-        queryKey: companyJobsQueryKey
-      })
-
-      const previousData = queryClient.getQueryData<any>(companyJobsQueryKey)
-
-      setJobsState(prev => {
-        const existingJob = companyJobs.find(j => j.id === jobId)
-        return {
-          ...prev,
-          [jobId]: {
-            saved_jobs: '1',
-            applied_jobs:
-              prev[jobId]?.applied_jobs ?? existingJob?.applied_jobs ?? '0'
-          }
-        }
-      })
-
-      queryClient.setQueryData(companyJobsQueryKey, (old: any) => {
-        if (!old?.jobs) return old
-        return {
-          ...old,
-          jobs: old.jobs.map((j: any) =>
-            j.id === jobId ? { ...j, saved_jobs: '1' } : j
-          )
-        }
-      })
-
-      return { previousData, jobId }
-    },
-
-    onSuccess: (_, jobId) => {
-      setSavingJobIds(prev => {
-        const newSet = new Set(prev)
-        newSet.delete(jobId)
-        return newSet
-      })
-
-      toast.success('Job saved successfully!')
-
-      queryClient.invalidateQueries({ queryKey: ['saved-jobs'] })
-      queryClient.invalidateQueries({ queryKey: companyJobsQueryKey })
-    },
-
-    onError: (error: any, jobId, context: any) => {
-      if (isUnauthenticatedError(error)) openGate('save this job')
-      setSavingJobIds(prev => {
-        const newSet = new Set(prev)
-        newSet.delete(jobId)
-        return newSet
-      })
-
-      setJobsState(prev => {
-        const existingJob = companyJobs.find(j => j.id === jobId)
-        return {
-          ...prev,
-          [jobId]: {
-            saved_jobs: '0',
-            applied_jobs:
-              prev[jobId]?.applied_jobs ?? existingJob?.applied_jobs ?? '0'
-          }
-        }
-      })
-
-      if (context?.previousData) {
-        queryClient.setQueryData(companyJobsQueryKey, context.previousData)
-      }
-
-      toast.error('Failed to save job')
-      console.error('Save job error:', error.message)
-    }
-  })
-
-  // ==================== UNSAVE JOB MUTATION ====================
-  const unsaveJobMutation = useMutation({
-    // FIX: Added ensureValidToken for consistency
-    mutationFn: async (jobId: string) => {
-      await ensureValidToken()
-      return unsaveJob({ id: jobId })
-    },
-
-    onMutate: async (jobId: string) => {
-      setUnsavingJobIds(prev => new Set(prev).add(jobId))
-
-      await queryClient.cancelQueries({
-        queryKey: companyJobsQueryKey
-      })
-
-      const previousData = queryClient.getQueryData<any>(companyJobsQueryKey)
-
-      setJobsState(prev => {
-        const existingJob = companyJobs.find(j => j.id === jobId)
-        return {
-          ...prev,
-          [jobId]: {
-            saved_jobs: '0',
-            applied_jobs:
-              prev[jobId]?.applied_jobs ?? existingJob?.applied_jobs ?? '0'
-          }
-        }
-      })
-
-      queryClient.setQueryData(companyJobsQueryKey, (old: any) => {
-        if (!old?.jobs) return old
-        return {
-          ...old,
-          jobs: old.jobs.map((j: any) =>
-            j.id === jobId ? { ...j, saved_jobs: '0' } : j
-          )
-        }
-      })
-
-      return { previousData, jobId }
-    },
-
-    onSuccess: (_, jobId) => {
-      setUnsavingJobIds(prev => {
-        const newSet = new Set(prev)
-        newSet.delete(jobId)
-        return newSet
-      })
-
-      toast.success('Job removed successfully!')
-
-      queryClient.invalidateQueries({ queryKey: ['saved-jobs'] })
-      queryClient.invalidateQueries({ queryKey: companyJobsQueryKey })
-    },
-
-    onError: (error: any, jobId, context: any) => {
-      if (isUnauthenticatedError(error)) openGate('remove this saved job')
-      setUnsavingJobIds(prev => {
-        const newSet = new Set(prev)
-        newSet.delete(jobId)
-        return newSet
-      })
-
-      setJobsState(prev => {
-        const existingJob = companyJobs.find(j => j.id === jobId)
-        return {
-          ...prev,
-          [jobId]: {
-            saved_jobs: '1',
-            applied_jobs:
-              prev[jobId]?.applied_jobs ?? existingJob?.applied_jobs ?? '0'
-          }
-        }
-      })
-
-      if (context?.previousData) {
-        queryClient.setQueryData(companyJobsQueryKey, context.previousData)
-      }
-
-      toast.error('Failed to unsave job')
-      console.error('Unsave job error:', error.message)
-    }
-  })
 
   // ==================== APPLY JOB MUTATION ====================
   const applyJobMutation = useMutation({
@@ -429,7 +245,7 @@ const BottomTabSection = ({
         queryClient.setQueryData(companyJobsQueryKey, context.previousData)
       }
 
-      toast.error('Failed to apply for job')
+      showRequestError(error, 'Failed to apply for job')
       console.error('Apply job error:', error.message)
     }
   })
@@ -439,25 +255,11 @@ const BottomTabSection = ({
     // console.log('Job clicked:', job)
   }
 
-  const handleCompanyJobSave = (jobId: string) => {
-    ensureAuthed('save this job', () => {
-      const currentState = getJobState(
-        companyJobs.find(j => j.id === jobId) || ({ id: jobId } as CompanyJob)
-      )
-
-      if (currentState.saved_jobs === '1') {
-        // Unsave immediately — no confirmation needed.
-        unsaveJobMutation.mutate(jobId)
-      } else {
-        saveJobMutation.mutate(jobId)
-      }
-    })
-  }
-
   // CV gate now lives on the Job Details page (where applying happens). The
   // modal is kept mounted but is no longer triggered from the company page.
   const { gateModal: applyGateModal } = useApplyGate()
   const { ensureAuthed, openGate, gateModal: authGateModal } = useAuthGate()
+  const { toggleSave, savingJobIds } = useSaveJob({ ensureAuthed, openGate })
 
   // Applying is only allowed from a job's own Details page now, so this opens
   // that page; the CV gate + apply live inside Job Details.
@@ -524,16 +326,15 @@ const BottomTabSection = ({
 
                 <div className={companystyles.jobListing_more_jobs_cards}>
                   {visibleJobs.map(companyJob => {
-                    const jobState = getJobState(companyJob)
-                    const isSaving = savingJobIds.has(companyJob.id)
-                    const isUnsaving = unsavingJobIds.has(companyJob.id)
+                    // The backend sends '1' or 1.
+                    const isSaved = String(companyJob.saved_jobs) === '1'
                     return (
                       <div key={companyJob.id} className='col-lg-6'>
                         <JobCard
                           job={companyJob}
                           isLight={isLight}
-                          isSaved={jobState.saved_jobs === '1'}
-                          isSaveBusy={isSaving || isUnsaving}
+                          isSaved={isSaved}
+                          isSaveBusy={savingJobIds.includes(companyJob.id)}
                           onCardClick={() => {
                             handleJobClick(companyJob)
                             saveBeforeNavigate()
@@ -542,7 +343,7 @@ const BottomTabSection = ({
                           onCompanyClick={companyId =>
                             router.push(`/company/${companyId}`)
                           }
-                          onToggleSave={() => handleCompanyJobSave(companyJob.id)}
+                          onToggleSave={() => toggleSave(companyJob.id, isSaved)}
                           onPrimaryAction={() => handleCompanyJobApply(companyJob)}
                         />
                       </div>

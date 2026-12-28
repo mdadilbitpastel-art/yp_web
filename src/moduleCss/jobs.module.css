@@ -109,6 +109,20 @@
 .side_job_navigation_btn:not(.active):hover:has(:global(.info-button):hover) {
   color: #a0aec0;
 }
+
+/* Light theme. Resting grey: 5.7:1 on white. */
+:global(:root:not(.dark)) .side_job_navigation_btn,
+:global(:root:not(.dark))
+  .side_job_navigation_btn:not(.active):hover:has(:global(.info-button):hover) {
+  color: #666666;
+}
+:global(:root:not(.dark)) .side_job_navigation_btn.active,
+:global(:root:not(.dark)) .side_job_navigation_btn:hover {
+  color: #040f1f;
+}
+:global(:root:not(.dark)) .side_job_navigation_btn.active {
+  font-weight: 600;
+}
 .side_recomended_job {
   border: 1px solid #a0aec080;
   border-radius: 16px;
@@ -500,8 +514,8 @@
   font-size: 13px;
   line-height: 1.5;
   color: #a0aec0;
-  /* display: -webkit-box;
-  -webkit-line-clamp: 2; */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
   line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
@@ -559,15 +573,18 @@
   min-width: 0;
 }
 
-/* Company name that NAVIGATES to the company page. Brand violet in BOTH
-   themes, matching the mobile app: as muted grey it read as plain meta text
-   and nothing marked it as clickable.
+/* Company name that NAVIGATES to the company page. Brand violet, in Dark a
+   lighter tint of it (#5433ff is only 3.2:1 there): as muted grey it read as
+   plain meta text and nothing marked it as clickable.
    A separate modifier because the base class above is also borrowed for
    non-clickable text (e.g. the notification message in Notifications.tsx),
    which must stay grey. */
 .jobListing_job_item_company_link {
   color: #5433ff;
   font-weight: 500;
+}
+:global(:root.dark) .jobListing_job_item_company_link {
+  color: #8b74ff;
 }
 
 .jobListing_job_item_company_link:hover span {
@@ -823,7 +840,7 @@ background: #ffffff;
 }
 
 :global(:root:not(.dark)) .jobListing_view_details {
-  color: #356fee;
+  color: #2f63d9;
 }
 
 :global(:root:not(.dark)) .jobListing_view_details:hover {
@@ -1266,6 +1283,9 @@ background: #ffffff;
     color: #a0aec0;
     font-weight: 400;
     font-size: 14px;
+  }
+  :global(:root.dark) :global(.job-card-app) .jobListing_job_item_company {
+    color: #a0aec0;
   }
   :global(.job-card-app) .jobListing_job_item_company_icon {
     display: none;

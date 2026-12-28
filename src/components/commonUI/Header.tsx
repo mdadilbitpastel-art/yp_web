@@ -67,7 +67,6 @@ import { useUpdateProfile } from "@/app/hooks/useUpdateProfile";
 import { buildProfilePreservePayload } from "@/services/profile.services";
 import React from "react";
 import { useRouter, usePathname } from "next/navigation";
-import useDebounce from "@/app/hooks/useDebounce";
 import path from "path";
 import { useHasUnseenMessages } from "@/app/hooks/hasUnseenMessages";
 import { useHasPendingConnections } from "@/app/hooks/hasPendingConnections";
@@ -91,10 +90,6 @@ export default function Header() {
   const { data: hasSession } = useHasSession();
   const [cookieUser, setCookieUser] = useState<any>(null);
   const [isLogoutOpen, setIsLogoutOpen] = useState(false);
-  const [searchInput, setSearchInput] = useState("");
-  const [isSearching, setIsSearching] = useState(false);
-  const debouncedSearchQuery = useDebounce(searchInput, 500);
-  const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [imagePreviewOpen, setImagePreviewOpen] = useState(false);
@@ -303,40 +298,6 @@ export default function Header() {
     session?.user?.name || cookieUser?.full_name || cookieUser?.name || "";
 
   const userId = session?.user?.id || cookieUser?.id || "";
-
-  useEffect(() => {
-    if (currentPathname !== "/jobs") {
-      return;
-    }
-
-    if (searchTimeoutRef.current) {
-      clearTimeout(searchTimeoutRef.current);
-    }
-
-    if (!debouncedSearchQuery.trim()) {
-      router.push("/jobs");
-      setIsSearching(false);
-      return;
-    }
-
-    if (debouncedSearchQuery.trim().length < 2) {
-      setIsSearching(false);
-      return;
-    }
-
-    setIsSearching(true);
-
-    searchTimeoutRef.current = setTimeout(() => {
-      router.push(`/jobs?q=${encodeURIComponent(debouncedSearchQuery)}`);
-      setIsSearching(false);
-    }, 200);
-
-    return () => {
-      if (searchTimeoutRef.current) {
-        clearTimeout(searchTimeoutRef.current);
-      }
-    };
-  }, [debouncedSearchQuery, currentPathname, router]);
 
   useIsomorphicLayoutEffect(() => {
     const updateIndicator = () => {
