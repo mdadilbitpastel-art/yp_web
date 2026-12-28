@@ -6,7 +6,10 @@ import React, {
   useEffect,
   useMemo,
 } from "react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+} from "@tanstack/react-query";
 import styles from "@/moduleCss/feeds.module.css";
 import stylesheet from "@/_assets/style/style.module.css";
 import Image from "next/image";
@@ -16,11 +19,7 @@ import type { IconType } from "react-icons";
 import {
   fetchFeeds,
   FeedsPayload,
-  ReactionPayload,
-  addReaction,
-  repost,
   fetchComments,
-  addComment,
 } from "@/services/feeds.services";
 import FeedGallery from "./FeedGallery";
 import ReadMoreCaption from "./ReadMoreCaption";
@@ -30,11 +29,8 @@ import Tooltip from "@mui/material/Tooltip";
 import { LoaderCircle, MessageSquareX, Repeat2, Trash2, X } from "lucide-react";
 import { GlobalSpinner } from "../commonUI/loaders/spinners/GlobalSpinner";
 import Like from "@/../public/images/Like.svg";
-import ReactionPopup from "./ReactionPopup";
 import MediaUpload from "@/../public/images/media_upload.svg";
 import { useUserProfile } from "@/app/hooks/useUserProfile";
-import UserDefaultImg from "../../../public/profile/default_user_icon.png";
-import CompanyDefaultImg from "../../../public/images/company-logo-default.svg";
 import { toast } from "react-toastify";
 import { getRequestErrorMessage, isBrowserOffline } from "@/lib/networkError";
 import { blockIfOffline, notifyIfNetworkError, showRequestError } from "@/lib/offlineToast";
@@ -51,7 +47,6 @@ import {
 import { FeedPostSkeleton } from "../commonUI/loaders/skeletons/FeedPostSkeleton";
 import Avatar from "../commonUI/Avatar";
 import DefaultUser from "../../../public/profile/Default_user.svg";
-import { id } from "date-fns/locale";
 import RepostSharedListModal from "../commonUI/RepostSharedListModal";
 import ConfirmModal from "../commonUI/ConfirmModal";
 import ReportDialog from "../moderation/ReportDialog";
@@ -63,6 +58,25 @@ import {
   isAdminReply,
   type GroupedComment,
 } from "@/helpers/groupComments";
+import {
+  feedAuthorPath,
+  getCompactTimeAgo,
+  getFeedTimeAgo,
+  getRepostInfo,
+} from "@/helpers/feedDisplay";
+import {
+  flattenFeed,
+  toCount,
+} from "@/lib/feedCache";
+import {
+  COMMENTS_PAGE_SIZE,
+  commentImageError,
+  commentItems,
+  hasMoreComments,
+  newComments,
+} from "@/lib/feedComments";
+import FeedAuthorImage from "./FeedAuthorImage";
+import LoadMoreError from "./LoadMoreError";
 
 // Feed icon (_assets/icons/header_icons/feed.svg), inlined so the empty
 // state can colour it per theme like the other react-icons glyphs.
@@ -157,13 +171,14 @@ const CommentComposer = ({
   };
 
   const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null;
-    if (file && !file.type.startsWith("image/")) {
-      toast.error("Please select an image file");
-      return;
-    }
-    if (file && file.size > 5 * 1024 * 1024) {
-      toast.error("File size should be less than 5MB");
+    const file = e.target.files?.[0];
+    // The browser reports no change when the same file is picked again, so
+    // clear the input: the second pick must be checked too.
+    e.target.value = "";
+    if (!file) return;
+    const problem = commentImageError(file);
+    if (problem) {
+      toast.error(problem);
       return;
     }
     setImage(file);
@@ -327,8 +342,8 @@ const CommentComposer = ({
 const FeedPostComponent = () => {
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === "light";
-  const queryClient = useQueryClient();
   const observerTarget = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -359,12 +374,6 @@ const FeedPostComponent = () => {
   const [highlightedCommentId, setHighlightedCommentId] = useState<
     string | null
   >(null);
-  // Reaction popup state
-  const [showReactionPopup, setShowReactionPopup] = useState<string | null>(
-    null,
-  );
-  const [popupPosition, setPopupPosition] = useState({ top: 0, left: 0 });
-  const [showCommentPopup, setShowCommentPopup] = useState<string | null>(null);
   const [openCommentSections, setOpenCommentSections] = useState<Set<string>>(
     new Set(),
   );
@@ -377,17 +386,27 @@ const FeedPostComponent = () => {
         error?: string;
         currentPage?: number;
         hasMore?: boolean;
+        /** The first page is being read again; no older ones until then. */
+        refreshing?: boolean;
+        /** Loading older comments failed; the loaded ones stay. */
+        moreError?: string;
       }
     >
-  >({});
-  const [commentPageByFeedId, setCommentPageByFeedId] = useState<
-    Record<string, number>
   >({});
   // NOTE: the comment draft (text + image + sending flag) deliberately does NOT
   // live here — see <CommentComposer/>. As per-feed maps in this component,
   // every keystroke re-rendered the entire feed list.
-  const [likeLoadingId, setLikeLoadingId] = useState<string | null>(null);
-  const [repostLoadingId, setRepostLoadingId] = useState<string | null>(null);
+  // Posts whose like / repost is being saved. The refs stop a second fast click
+  // before React has drawn the disabled button.
+  const [likingIds, setLikingIds] = useState<ReadonlySet<string>>(new Set());
+  const [repostingIds, setRepostingIds] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const likingRef = useRef(new Set<string>());
+  const repostingRef = useRef(new Set<string>());
+  // See startCommentLoad. refreshingRef: posts whose first page is being read.
+  const commentLoadRef = useRef<Record<string, number>>({});
+  const refreshingRef = useRef(new Set<string>());
   const [fullscreenCommentImage, setFullscreenCommentImage] = useState<
     string | null
   >(null);
@@ -401,11 +420,13 @@ const FeedPostComponent = () => {
     isResolving,
   } = useAuthGate();
 
-  const addReactionMutation = useAddReaction({
+  const user = userProfile?.data;
+  const reactionMutation = useAddReaction({
     onUnauthenticated: () => openGate("like this post"),
   });
   const repostMutation = useRepost({
     onUnauthenticated: () => openGate("repost this"),
+    user,
   });
   const addCommentMutation = useAddComment({
     onUnauthenticated: () => openGate("comment on this post"),
@@ -414,7 +435,6 @@ const FeedPostComponent = () => {
   const deleteCommentMutation = useDeleteComment({
     onUnauthenticated: () => openGate("delete this comment"),
   });
-  const user = userProfile?.data;
   const [commentMenuOpen, setCommentMenuOpen] = useState<string | null>(null);
   // Per-thread reply view. Absent = INITIAL (first reply shown, rest hidden,
   // "see N-1 more replies"). "expanded" = all replies shown ("see less").
@@ -439,7 +459,9 @@ const FeedPostComponent = () => {
   const groupedCommentsByFeedId = useMemo(() => {
     const out: Record<string, GroupedComment[]> = {};
     for (const feedId of Object.keys(commentsByFeedId)) {
-      out[feedId] = groupComments(commentsByFeedId[feedId]?.items || []);
+      out[feedId] = groupComments(commentsByFeedId[feedId]?.items || [], {
+        hasMore: commentsByFeedId[feedId]?.hasMore,
+      });
     }
     return out;
   }, [commentsByFeedId]);
@@ -456,6 +478,8 @@ const FeedPostComponent = () => {
     hasNextPage,
     fetchNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
+    isPlaceholderData,
     refetch,
   } = useInfiniteQuery({
     queryKey: ["feeds", serverSearchInput],
@@ -476,6 +500,8 @@ const FeedPostComponent = () => {
       return currentPage < totalPages ? currentPage + 1 : undefined;
     },
     initialPageParam: 1,
+    // While a search loads, the posts on screen stay; the box shows a spinner.
+    placeholderData: keepPreviousData,
     // Reset pages when search input changes
     getPreviousPageParam: (
       firstPage,
@@ -487,29 +513,29 @@ const FeedPostComponent = () => {
     },
   });
 
-  console.log("Feeds data:", feedsData?.pages);
-
-  // Intersection Observer for infinite scroll
+  // Infinite scroll. The list scrolls inside its own box, so the marker is the
+  // last thing in that box and is watched against it: watched against the window
+  // it was either always visible (every page loaded at once) or out of reach,
+  // depending on the window height. After a failure the user decides to retry.
   useEffect(() => {
+    const target = observerTarget.current;
+    if (!target || !hasNextPage || isFetchingNextPage || isFetchNextPageError) {
+      return;
+    }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
-          fetchNextPage();
-        }
+        if (entries[0].isIntersecting) fetchNextPage();
       },
-      { threshold: 0.1 },
+      { root: listRef.current, rootMargin: "0px 0px 300px 0px" },
     );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
-    if (observerTarget.current) {
-      observer.observe(observerTarget.current);
-    }
-
-    return () => {
-      if (observerTarget.current) {
-        observer.unobserve(observerTarget.current);
-      }
-    };
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  // New results start at the top.
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [serverSearchInput]);
 
   // Handle input change with debounce
   const handleInputChange = useCallback(
@@ -522,41 +548,31 @@ const FeedPostComponent = () => {
         clearTimeout(debounceTimerRef.current);
       }
 
-      // Only trigger search if more than 2 characters
-      if (value.length >= 2) {
+      // A search needs 2 letters. With fewer, the full feed comes back.
+      const searchText = value.trim();
+      if (searchText.length >= 2) {
         setIsSearching(true);
-
-        // Set debounce timer for 500ms
         debounceTimerRef.current = setTimeout(() => {
-          // Reset the query cache when search changes to get fresh results
-          queryClient.removeQueries({ queryKey: ["feeds", serverSearchInput] });
-          setServerSearchInput(value);
+          setServerSearchInput(searchText);
           setIsSearching(false);
         }, 500);
       } else {
-        // Reset search if less than or equal to 2 characters
-        if (value.length === 0) {
-          // Clear search results and reset to initial state
-          queryClient.removeQueries({ queryKey: ["feeds", serverSearchInput] });
-          setServerSearchInput("");
-          setIsSearching(false);
-        }
+        setServerSearchInput("");
+        setIsSearching(false);
       }
     },
-    [queryClient, serverSearchInput],
+    [],
   );
 
   // Handle clear search
   const handleClearSearch = useCallback(() => {
-    // Clear search results and reset to initial state
-    queryClient.removeQueries({ queryKey: ["feeds", serverSearchInput] });
-    setDisplaySearchInput("");
-    setServerSearchInput("");
-    setIsSearching(false);
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
-  }, [queryClient, serverSearchInput]);
+    setDisplaySearchInput("");
+    setServerSearchInput("");
+    setIsSearching(false);
+  }, []);
 
   // Clean up debounce timer on unmount
   useEffect(() => {
@@ -580,185 +596,36 @@ const FeedPostComponent = () => {
   }, [fullscreenCommentImage]);
 
   // Flatten all feeds from paginated data
-  const allFeeds = feedsData?.pages.flatMap((page) => page?.data?.result) || [];
-
-  // console.log(allFeeds, "all feed posts");
-
-  // NOTE: the feedsError early-return is intentionally rendered just before the
-  // main return (after ALL hooks) so a conditional return never changes the
-  // hook call order (was causing "Rendered fewer hooks than expected").
-
-  const getTimeAgo = (date: string) => {
-    const now = Date.now();
-    const past = new Date(date).getTime();
-    const diffInSeconds = Math.floor((now - past) / 1000);
-
-    if (diffInSeconds < 60) {
-      return "now";
-    }
-
-    const minutes = Math.floor(diffInSeconds / 60);
-    if (minutes < 60) {
-      return `${minutes}m ago`;
-    }
-
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) {
-      return `${hours}h ago`;
-    }
-
-    const days = Math.floor(hours / 24);
-    if (days === 1) {
-      return "1d ago";
-    }
-    if (days < 7) {
-      return `${days}d ago`;
-    }
-
-    const weeks = Math.floor(days / 7);
-    if (days < 30) {
-      return weeks === 1 ? "1w ago" : `${weeks}w ago`;
-    }
-
-    const months = Math.floor(days / 30);
-    if (months === 1) {
-      return "1mo ago";
-    }
-    if (months < 12) {
-      return `${months}mo ago`;
-    }
-
-    const years = Math.floor(months / 12);
-    if (years === 1) {
-      return "1y ago";
-    }
-
-    return `${years}y ago`;
-  };
-
-  const getCompactTimeAgo = (date: string) => {
-    const now = Date.now();
-    const past = new Date(date).getTime();
-    const diffInSeconds = Math.floor((now - past) / 1000);
-
-    if (diffInSeconds < 60) {
-      return "now";
-    }
-
-    const minutes = Math.floor(diffInSeconds / 60);
-    if (minutes < 60) {
-      return `${minutes}m`;
-    }
-
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) {
-      return `${hours}h`;
-    }
-
-    const days = Math.floor(hours / 24);
-    if (days < 7) {
-      return `${days}d`;
-    }
-
-    // Weeks must run to the same 30-day boundary the month divisor below uses.
-    // Cutting over at `weeks < 4` (28 days) left days 28–29 with no branch:
-    // they skipped weeks, then floor(29 / 30) rendered them as "0mo".
-    const weeks = Math.floor(days / 7);
-    if (days < 30) {
-      return `${weeks}w`;
-    }
-
-    const months = Math.floor(days / 30);
-    if (months < 12) {
-      return `${months}mo`;
-    }
-
-    const years = Math.floor(months / 12);
-    return `${years}y`;
-  };
+  const allFeeds = useMemo(() => flattenFeed(feedsData?.pages), [feedsData]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     // Form submission is handled by the debounce mechanism
   };
-  const handleAddReaction = async (payload: ReactionPayload) => {
+  const handleLike = (feed: any) => {
     ensureAuthed("like this post", async () => {
-    if (likeLoadingId === payload.id) return;
-    setLikeLoadingId(payload.id);
-    try {
-      await ensureValidToken();
-      await addReaction(payload);
-      // Update local state instead of refetching
-      setShowReactionPopup(null);
-
-      // Update the specific feed item in the local state
-      if (feedsData?.pages) {
-        const updatedPages = feedsData.pages.map((page) => ({
-          ...page,
-          data: {
-            ...page.data,
-            result:
-              page.data?.result?.map(
-                (feed: {
-                  id: string;
-                  activity: { is_liked: any };
-                  post_counter: { likes_count: string };
-                }) => {
-                  if (feed.id === payload.id) {
-                    const isLikeAction = payload.type === "like";
-                    const isAdding = payload.action === "add";
-
-                    // For like actions, update is_liked status
-                    const updatedIsLiked = isLikeAction
-                      ? isAdding
-                      : feed.activity.is_liked;
-
-                    // Update likes count only for like actions
-                    let updatedLikesCount = feed.post_counter.likes_count;
-                    if (isLikeAction) {
-                      if (feed.post_counter.likes_count === "None") {
-                        updatedLikesCount = isAdding ? "1" : "0";
-                      } else {
-                        const currentCount = parseInt(
-                          feed.post_counter.likes_count,
-                        );
-                        updatedLikesCount = isAdding
-                          ? (currentCount + 1).toString()
-                          : Math.max(0, currentCount - 1).toString();
-                      }
-                    }
-
-                    return {
-                      ...feed,
-                      activity: {
-                        ...feed.activity,
-                        is_liked: updatedIsLiked,
-                      },
-                      post_counter: {
-                        ...feed.post_counter,
-                        likes_count: updatedLikesCount,
-                      },
-                    };
-                  }
-                  return feed;
-                },
-              ) || [],
-          },
-        }));
-
-        // Update the query cache with the new data
-        queryClient.setQueryData(["feeds", serverSearchInput], {
-          pages: updatedPages,
-          pageParams: feedsData.pageParams,
-        });
+      const feedId = String(feed.id);
+      if (likingRef.current.has(feedId)) return;
+      likingRef.current.add(feedId);
+      setLikingIds(new Set(likingRef.current));
+      try {
+        await ensureValidToken();
+        await reactionMutation
+          .mutateAsync({
+            id: feed.id,
+            type: "like",
+            action: feed.activity?.is_liked ? "remove" : "add",
+          })
+          // useAddReaction has told the user and put the post back.
+          .catch(() => {});
+      } catch (error) {
+        console.error("Error handling reaction:", error);
+        if (isUnauthenticatedError(error)) openGate("like this post");
+        else showRequestError(error, "Failed to update your like");
+      } finally {
+        likingRef.current.delete(feedId);
+        setLikingIds(new Set(likingRef.current));
       }
-    } catch (error) {
-      console.error("Error handling reaction:", error);
-      if (isUnauthenticatedError(error)) openGate("like this post");
-      else notifyIfNetworkError(error);
-    } finally {
-      setLikeLoadingId(null);
-    }
     });
   };
 
@@ -780,19 +647,16 @@ const FeedPostComponent = () => {
   const handleDeleteComment = (commentId: string, feedId: string) => {
     ensureAuthed("delete this comment", () => {
     setCommentMenuOpen(null);
+    // Deleting a top-level comment must also drop its (admin) replies —
+    // a reply carries parent_id === this comment's id. Otherwise the
+    // orphaned reply would resurface as its own top-level item.
+    const removedReplies = (commentsByFeedId[feedId]?.items || []).filter(
+      (c: any) => String(c?.parent_id) === String(commentId),
+    ).length;
     deleteCommentMutation.mutate(
-      { id: commentId, action: "delete", feedId },
+      { id: commentId, action: "delete", feedId, removed: 1 + removedReplies },
       {
         onSuccess: () => {
-          // Deleting a top-level comment must also drop its (admin) replies —
-          // a reply carries parent_id === this comment's id. Otherwise the
-          // orphaned reply would resurface as its own top-level item.
-          const currentItems = commentsByFeedId[feedId]?.items || [];
-          const removedReplies = currentItems.filter(
-            (c: any) => String(c?.parent_id) === String(commentId),
-          ).length;
-          const totalRemoved = 1 + removedReplies;
-
           // Remove the comment AND its replies from local state.
           setCommentsByFeedId((prev: any) => {
             const prevItems = prev[feedId]?.items || [];
@@ -805,43 +669,15 @@ const FeedPostComponent = () => {
                     (c.id || c._id) !== commentId &&
                     String(c?.parent_id) !== String(commentId),
                 ),
+                // The older comments moved up, so part of the next page now
+                // sits on the last one loaded: read that one again.
+                currentPage: Math.max(0, (prev[feedId]?.currentPage || 0) - 1),
               },
             };
           });
-
-          // Decrement comment count in feeds cache
-          if (feedsData?.pages) {
-            const updatedPages = feedsData.pages.map((page: any) => ({
-              ...page,
-              data: {
-                ...page.data,
-                result:
-                  page.data?.result?.map((feed: any) => {
-                    if (feed.id === feedId) {
-                      const cnt =
-                        feed.post_counter.comments_count === "None"
-                          ? 0
-                          : parseInt(feed.post_counter.comments_count);
-                      return {
-                        ...feed,
-                        post_counter: {
-                          ...feed.post_counter,
-                          comments_count: Math.max(
-                            cnt - totalRemoved,
-                            0,
-                          ).toString(),
-                        },
-                      };
-                    }
-                    return feed;
-                  }) || [],
-              },
-            }));
-            queryClient.setQueryData(["feeds", serverSearchInput], {
-              pages: updatedPages,
-              pageParams: feedsData.pageParams,
-            });
-          }
+          // An answer still on its way was read before the comment went.
+          if (refreshingRef.current.has(feedId)) void loadLatestComments(feedId);
+          else startCommentLoad(feedId);
         },
       },
     );
@@ -886,227 +722,100 @@ const FeedPostComponent = () => {
         });
       }
     }
-    if (!openCommentSections.has(feedId) && !commentsByFeedId[feedId]) {
+    if (!isClosing) await loadLatestComments(feedId);
+  };
+
+  /**
+   * Comment loads of one post must not mix: page 4 added to a list that was
+   * meanwhile started again at page 1 would hide pages 2 and 3. Each new start
+   * gets a number, and a load whose number is no longer the last one stops.
+   */
+  const startCommentLoad = (feedId: string) => {
+    const load = (commentLoadRef.current[feedId] || 0) + 1;
+    commentLoadRef.current[feedId] = load;
+    return () => commentLoadRef.current[feedId] === load;
+  };
+
+  /** Loads the first page again; comments already on screen stay meanwhile. */
+  const loadLatestComments = async (feedId: string) => {
+    const isCurrent = startCommentLoad(feedId);
+    refreshingRef.current.add(feedId);
+    setCommentsByFeedId((prev) => ({
+      ...prev,
+      [feedId]: {
+        ...prev[feedId],
+        items: prev[feedId]?.items || [],
+        loading: !prev[feedId]?.items?.length,
+        refreshing: true,
+        error: undefined,
+        moreError: undefined,
+      },
+    }));
+    try {
+      let page = 0;
+      let items: any[] = [];
+      let hasMore = true;
+      // A page can hold only replies to older comments: go on until there is
+      // something to show.
+      while (hasMore && !groupComments(items, { hasMore }).length) {
+        page += 1;
+        const next = commentItems(
+          await fetchComments({ id: feedId, limit: COMMENTS_PAGE_SIZE, page }),
+        );
+        if (!isCurrent()) return;
+        items = [...items, ...newComments(items, next)];
+        hasMore = hasMoreComments(next);
+      }
+      refreshingRef.current.delete(feedId);
       setCommentsByFeedId((prev) => ({
         ...prev,
-        [feedId]: { items: [], loading: true, currentPage: 0, hasMore: true },
+        [feedId]: { items, loading: false, currentPage: page, hasMore },
       }));
-      try {
-        // API now sends recent comments on top — just fetch page 1
-        const res = await fetchComments({ id: feedId, limit: 5, page: 1 });
-
-        const items = Array.isArray((res as any)?.data?.result)
-          ? (res as any).data.result
-          : Array.isArray((res as any)?.data)
-            ? (res as any).data
-            : Array.isArray((res as any)?.result)
-              ? (res as any).result
-              : Array.isArray(res as any)
-                ? (res as any)
-                : [];
-
-        // hasMore if we got a full page of results
-        const hasMore = items.length === 5;
-
-        setCommentsByFeedId((prev) => ({
+    } catch (error) {
+      if (!isCurrent()) return;
+      refreshingRef.current.delete(feedId);
+      notifyIfNetworkError(error);
+      setCommentsByFeedId((prev) => {
+        const items = prev[feedId]?.items || [];
+        return {
           ...prev,
           [feedId]: {
+            ...prev[feedId],
             items,
             loading: false,
-            currentPage: 1,
-            hasMore,
+            refreshing: false,
+            error: items.length
+              ? undefined
+              : getRequestErrorMessage(error, "Failed to fetch comments"),
           },
-        }));
-        setCommentPageByFeedId((prev) => ({ ...prev, [feedId]: 1 }));
-      } catch (error: any) {
-        notifyIfNetworkError(error);
-        setCommentsByFeedId((prev) => ({
-          ...prev,
-          [feedId]: {
-            items: [],
-            loading: false,
-            error: getRequestErrorMessage(error, "Failed to fetch comments"),
-            currentPage: 0,
-            hasMore: false,
-          },
-        }));
-      }
-    }
-  };
-
-  const handleRepost = async (feedId: string) => {
-    ensureAuthed("repost this", async () => {
-    // console.log("Handling repost:", feedId);
-
-    if (repostLoadingId === feedId) return;
-    setRepostLoadingId(feedId);
-    try {
-      await ensureValidToken();
-      // Check if already reposted
-      const feedToRepost = feedsData?.pages
-        ?.flatMap((page) => page.data?.result || [])
-        .find((feed) => feed.id === feedId);
-
-      // Determine action: toggle add/remove based on current is_shared state
-      const action = feedToRepost?.activity?.is_shared ? "remove" : "add";
-
-      // Optimistic update
-      if (feedsData?.pages) {
-        const updatedPages = feedsData.pages.map((page) => ({
-          ...page,
-          data: {
-            ...page.data,
-            result:
-              page.data?.result?.map(
-                (feed: {
-                  id: string;
-                  activity: { is_shared: boolean };
-                  post_counter: { shares_count: string };
-                  shared_list?: any[];
-                }) => {
-                  if (feed.id === feedId) {
-                    const currentCount =
-                      feed.post_counter.shares_count === "None"
-                        ? 0
-                        : parseInt(feed.post_counter.shares_count);
-                    const existingSharedList = Array.isArray(feed.shared_list)
-                      ? feed.shared_list
-                      : [];
-                    let nextSharedList = existingSharedList;
-                    if (action === "add" && user?.id) {
-                      const alreadyIn = existingSharedList.some(
-                        (u: any) => u.id === user.id,
-                      );
-                      if (!alreadyIn) {
-                        nextSharedList = [
-                          {
-                            id: user.id,
-                            first_name: user.first_name,
-                            last_name: user.last_name,
-                            profile_image_url: user.profile_image_url,
-                          },
-                          ...existingSharedList,
-                        ];
-                      }
-                    } else if (action === "remove" && user?.id) {
-                      nextSharedList = existingSharedList.filter(
-                        (u: any) => u.id !== user.id,
-                      );
-                    }
-                    return {
-                      ...feed,
-                      activity: {
-                        ...feed.activity,
-                        is_shared: action === "add",
-                      },
-                      post_counter: {
-                        ...feed.post_counter,
-                        shares_count:
-                          action === "add"
-                            ? (currentCount + 1).toString()
-                            : Math.max(currentCount - 1, 0).toString(),
-                      },
-                      shared_list: nextSharedList,
-                    };
-                  }
-                  return feed;
-                },
-              ) || [],
-          },
-        }));
-
-        queryClient.setQueryData(["feeds", serverSearchInput], {
-          pages: updatedPages,
-          pageParams: feedsData.pageParams,
-        });
-      }
-
-      // Call mutation with action
-      repostMutation.mutate({ id: feedId, type: "repost", action });
-    } catch (error: any) {
-      console.error("Error reposting:", error);
-      if (isUnauthenticatedError(error)) openGate("repost this");
-      else notifyIfNetworkError(error);
-    } finally {
-      setRepostLoadingId(null);
-    }
-    });
-  };
-
-  const handleReactionHover = (feedId: string, event: React.MouseEvent) => {
-    const buttonElement = event.currentTarget as HTMLElement;
-    const rect = buttonElement.getBoundingClientRect();
-
-    setPopupPosition({
-      top: rect.top - 60, // Position above the button
-      left: rect.left - 40, // Center horizontally
-    });
-    setShowReactionPopup(feedId);
-  };
-
-  const handleReactionLeave = () => {
-    // Add a small delay to allow clicking on reactions
-    setTimeout(() => {
-      setShowReactionPopup(null);
-    }, 300);
-  };
-
-  const handleReactionSelect = (feedId: string, reactionType: string) => {
-    ensureAuthed("like this post", () => {
-    // Optimistic update
-    if (feedsData?.pages) {
-      const updatedPages = feedsData.pages.map((page) => ({
-        ...page,
-        data: {
-          ...page.data,
-          result:
-            page.data?.result?.map(
-              (feed: {
-                id: string;
-                activity: { is_liked: any };
-                post_counter: { likes_count: string };
-              }) => {
-                if (feed.id === feedId) {
-                  const isAdding = true;
-                  const updatedLikesCount =
-                    feed.post_counter.likes_count === "None"
-                      ? "1"
-                      : (
-                          parseInt(feed.post_counter.likes_count) + 1
-                        ).toString();
-
-                  return {
-                    ...feed,
-                    activity: {
-                      ...feed.activity,
-                      is_liked: isAdding,
-                    },
-                    post_counter: {
-                      ...feed.post_counter,
-                      likes_count: updatedLikesCount,
-                    },
-                  };
-                }
-                return feed;
-              },
-            ) || [],
-        },
-      }));
-
-      queryClient.setQueryData(["feeds", serverSearchInput], {
-        pages: updatedPages,
-        pageParams: feedsData.pageParams,
+        };
       });
     }
+  };
 
-    setShowReactionPopup(null);
-
-    // ✅ Call mutation - error/success handled automatically
-    addReactionMutation.mutate({
-      id: feedId,
-      type: reactionType,
-      action: "add",
-    });
+  const handleRepost = (feedId: string, reposted: boolean) => {
+    ensureAuthed("repost this", async () => {
+      if (repostingRef.current.has(feedId)) return;
+      repostingRef.current.add(feedId);
+      setRepostingIds(new Set(repostingRef.current));
+      try {
+        await ensureValidToken();
+        await repostMutation
+          .mutateAsync({
+            id: feedId,
+            type: "repost",
+            action: reposted ? "add" : "remove",
+          })
+          // useRepost has told the user and put the post back.
+          .catch(() => {});
+      } catch (error) {
+        console.error("Error reposting:", error);
+        if (isUnauthenticatedError(error)) openGate("repost this");
+        else showRequestError(error, "Failed to repost");
+      } finally {
+        repostingRef.current.delete(feedId);
+        setRepostingIds(new Set(repostingRef.current));
+      }
     });
   };
 
@@ -1177,66 +886,28 @@ const FeedPostComponent = () => {
                   created_at: new Date().toISOString(),
                 };
 
-                // Update local comments state
-                setCommentsByFeedId((prev: any) => {
-                  const prevItems = prev[feedId]?.items || [];
-                  return {
+                if (newCommentId && !refreshingRef.current.has(feedId)) {
+                  // Keep the paging state, or older comments stop loading.
+                  setCommentsByFeedId((prev) => ({
                     ...prev,
                     [feedId]: {
-                      items: [newItem, ...prevItems],
+                      ...prev[feedId],
+                      items: [newItem, ...(prev[feedId]?.items || [])],
                       loading: false,
-                    },
-                  };
-                });
-
-                // Update feeds data with comment count
-                if (feedsData?.pages) {
-                  const updatedPages = feedsData.pages.map((page) => ({
-                    ...page,
-                    data: {
-                      ...page.data,
-                      result:
-                        page.data?.result?.map(
-                          (feed: {
-                            id: string;
-                            post_counter: { comments_count: string };
-                          }) => {
-                            if (feed.id === feedId) {
-                              const cnt =
-                                feed.post_counter.comments_count === "None"
-                                  ? 0
-                                  : parseInt(feed.post_counter.comments_count);
-                              return {
-                                ...feed,
-                                post_counter: {
-                                  ...feed.post_counter,
-                                  comments_count: (cnt + 1).toString(),
-                                },
-                              };
-                            }
-                            return feed;
-                          },
-                        ) || [],
+                      error: undefined,
                     },
                   }));
-                  queryClient.setQueryData(["feeds", serverSearchInput], {
-                    pages: updatedPages,
-                    pageParams: feedsData.pageParams,
-                  });
+                } else {
+                  // Without its id the comment could not be removed, and a
+                  // list still on its way may not have it.
+                  void loadLatestComments(feedId);
                 }
-
                 // The composer clears its own draft, textarea height and file
                 // input once this resolves true.
                 resolve(true);
               },
-              onError: (err: any) => {
-                console.error("❌ Comment mutation error:", err);
-                // The hook has already opened the login prompt.
-                if (!isUnauthenticatedError(err)) {
-                  showRequestError(err, "Failed to send comment");
-                }
-                resolve(false);
-              },
+              // useAddComment has told the user (toast or login prompt).
+              onError: () => resolve(false),
             },
           );
         } catch (error: any) {
@@ -1250,134 +921,65 @@ const FeedPostComponent = () => {
     [
       addCommentMutation,
       ensureAuthed,
-      feedsData,
       isAuthenticated,
       isResolving,
       openGate,
-      queryClient,
-      serverSearchInput,
       user,
     ],
   );
 
-  // const loadMoreComments = async (feedId: string) => {
-  //   if (loadingMore) return;
-  //   setLoadingMore(true);
-  //   const currentPage = commentPageByFeedId[feedId] || 1
-  //   const nextPage = currentPage + 1
-
-  //   setCommentsByFeedId((prev: any) => ({
-  //     ...prev,
-  //     [feedId]: { ...prev[feedId], loading: true }
-  //   }))
-
-  //   fetchCommentsMutation.mutate(
-  //     { id: feedId, limit: 5, page: nextPage },
-  //     {
-  //       onSuccess: (res: any) => {
-  //         const newItems = Array.isArray((res as any)?.data?.result)
-  //           ? (res as any).data.result
-  //           : Array.isArray((res as any)?.data)
-  //           ? (res as any).data
-  //           : Array.isArray((res as any)?.result)
-  //           ? (res as any).result
-  //           : Array.isArray(res as any)
-  //           ? (res as any)
-  //           : []
-
-  //         const sortedNewItems = newItems.sort((a: any, b: any) => {
-  //           const dateA = new Date(a.created_at).getTime()
-  //           const dateB = new Date(b.created_at).getTime()
-  //           return dateB - dateA
-  //         })
-
-  //         const hasMore = newItems.length === 5
-
-  //         setCommentsByFeedId((prev: any) => ({
-  //           ...prev,
-  //           [feedId]: {
-  //             ...prev[feedId],
-  //             items: [...(prev[feedId]?.items || []), ...sortedNewItems],
-  //             loading: false,
-  //             currentPage: nextPage,
-  //             hasMore
-  //           }
-  //         }))
-
-  //         setCommentPageByFeedId((prev: any) => ({
-  //           ...prev,
-  //           [feedId]: nextPage
-  //         }))
-  //          setLoadingMore(false);
-  //       },
-  //       onError: (error: any) => {
-  //         setCommentsByFeedId((prev: any) => ({
-  //           ...prev,
-  //           [feedId]: {
-  //             ...prev[feedId],
-  //             loading: false,
-  //             error: error?.message || 'Failed to load more comments'
-  //           }
-  //         }))
-  //          setLoadingMore(false);
-  //       }
-  //     }
-  //   )
-  // }
-
   const loadMoreComments = async (feedId: string) => {
-    if (loadingMore) return;
+    if (loadingMore || refreshingRef.current.has(feedId)) return;
     setLoadingMore(true);
-    const currentPage = commentPageByFeedId[feedId] || 1;
-    const nextPage = currentPage + 1;
+    const isCurrent = startCommentLoad(feedId);
+    const loaded = commentsByFeedId[feedId];
+    try {
+      let page = loaded?.currentPage || 0;
+      let items: any[];
+      let added: any[];
+      // New comments push older ones to the next page, so a page can hold only
+      // comments we already have: then go on to the one after it.
+      do {
+        page += 1;
+        items = commentItems(
+          await fetchCommentsMutation.mutateAsync({
+            id: feedId,
+            limit: COMMENTS_PAGE_SIZE,
+            page,
+          }),
+        );
+        if (!isCurrent()) return;
+        added = newComments(loaded?.items || [], items);
+      } while (added.length === 0 && hasMoreComments(items));
 
-    fetchCommentsMutation.mutate(
-      { id: feedId, limit: 5, page: nextPage },
-      {
-        onSuccess: (res: any) => {
-          const newItems = Array.isArray((res as any)?.data?.result)
-            ? (res as any).data.result
-            : Array.isArray((res as any)?.data)
-              ? (res as any).data
-              : Array.isArray((res as any)?.result)
-                ? (res as any).result
-                : Array.isArray(res as any)
-                  ? (res as any)
-                  : [];
-
-          // hasMore if we got a full page
-          const hasMore = newItems.length === 5;
-
-          setCommentsByFeedId((prev: any) => ({
-            ...prev,
-            [feedId]: {
-              ...prev[feedId],
-              items: [...(prev[feedId]?.items || []), ...newItems],
-              loading: false,
-              currentPage: nextPage,
-              hasMore,
-            },
-          }));
-
-          setCommentPageByFeedId((prev: any) => ({
-            ...prev,
-            [feedId]: nextPage,
-          }));
-          setLoadingMore(false);
+      setCommentsByFeedId((prev) => {
+        const current = prev[feedId]?.items || [];
+        return {
+          ...prev,
+          [feedId]: {
+            items: [...current, ...newComments(current, items)],
+            loading: false,
+            currentPage: page,
+            hasMore: hasMoreComments(items),
+          },
+        };
+      });
+    } catch (error) {
+      if (!isCurrent()) return;
+      setCommentsByFeedId((prev) => ({
+        ...prev,
+        [feedId]: {
+          ...prev[feedId],
+          loading: false,
+          moreError: getRequestErrorMessage(
+            error,
+            "Failed to load more comments",
+          ),
         },
-        onError: (error: any) => {
-          setCommentsByFeedId((prev: any) => ({
-            ...prev,
-            [feedId]: {
-              ...prev[feedId],
-              loading: false,
-              error: getRequestErrorMessage(error, "Failed to load more comments"),
-            },
-          }));
-          setLoadingMore(false);
-        },
-      },
-    );
+      }));
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   // ── Deep-link: a `comment_reply` notification links to
@@ -1387,17 +989,6 @@ const FeedPostComponent = () => {
   const deepLinkDoneRef = useRef(false);
   const deepLinkFeedTriesRef = useRef(0);
 
-  const extractCommentItems = (res: any): any[] =>
-    Array.isArray(res?.data?.result)
-      ? res.data.result
-      : Array.isArray(res?.data)
-        ? res.data
-        : Array.isArray(res?.result)
-          ? res.result
-          : Array.isArray(res)
-            ? res
-            : [];
-
   const openCommentDeepLink = useCallback(
     async (
       postId: string,
@@ -1405,6 +996,8 @@ const FeedPostComponent = () => {
       replyId: string | null,
     ) => {
       const targetId = String(replyId || commentId || "");
+      const isCurrent = startCommentLoad(postId);
+      refreshingRef.current.add(postId);
       // Ensure the comment section is open for this post.
       setOpenCommentSections((prev) => {
         const next = new Set(prev);
@@ -1429,18 +1022,24 @@ const FeedPostComponent = () => {
           hasMore: true,
         },
       }));
-      // Page through comments until the target is loaded (capped at 20 pages).
+      // Page through comments until the target is shown (capped at 20 pages).
+      // A reply is shown once the comment it answers is loaded too.
       let page = 1;
       let all: any[] = [];
       let hasMore = true;
       try {
         while (hasMore && page <= 20) {
-          const res = await fetchComments({ id: postId, limit: 5, page });
-          const items = extractCommentItems(res);
-          all = [...all, ...items];
-          hasMore = items.length === 5;
-          const found = all.some(
-            (c: any) => String(c?.id || c?._id) === targetId,
+          const res = await fetchComments({
+            id: postId,
+            limit: COMMENTS_PAGE_SIZE,
+            page,
+          });
+          if (!isCurrent()) return;
+          const items = commentItems(res);
+          all = [...all, ...newComments(all, items)];
+          hasMore = hasMoreComments(items);
+          const found = groupComments(all, { hasMore }).some((c) =>
+            [c, ...c.replies].some((x) => String(x.id || x._id) === targetId),
           );
           setCommentsByFeedId((prev) => ({
             ...prev,
@@ -1451,18 +1050,21 @@ const FeedPostComponent = () => {
               hasMore,
             },
           }));
-          setCommentPageByFeedId((prev) => ({ ...prev, [postId]: page }));
           if (found) break;
           page += 1;
         }
+        refreshingRef.current.delete(postId);
       } catch (error) {
+        if (!isCurrent()) return;
+        refreshingRef.current.delete(postId);
         notifyIfNetworkError(error);
         setCommentsByFeedId((prev) => ({
           ...prev,
           [postId]: {
             items: all.length ? all : prev[postId]?.items || [],
             loading: false,
-            currentPage: page,
+            // This page is still missing.
+            currentPage: page - 1,
             hasMore,
           },
         }));
@@ -1501,7 +1103,7 @@ const FeedPostComponent = () => {
       // Wait for the thread's expand animation before the first scroll.
       window.setTimeout(() => scrollToTarget(0), 400);
     },
-    [fetchComments],
+    [],
   );
 
   useEffect(() => {
@@ -1511,12 +1113,8 @@ const FeedPostComponent = () => {
     const replyId = searchParams.get("reply");
     if (!postId || (!commentId && !replyId)) return;
     if (feedsLoading) return;
-    const feeds =
-      feedsData?.pages.flatMap((p) => p?.data?.result || []) || [];
-    if (feeds.length === 0) return;
-    const target = feeds.find(
-      (f: any) => f && String(f.id) === String(postId),
-    );
+    if (allFeeds.length === 0) return;
+    const target = allFeeds.find((f) => String(f.id) === String(postId));
     if (!target) {
       // Post isn't in the loaded feed yet — pull a few more pages, capped.
       if (
@@ -1545,7 +1143,7 @@ const FeedPostComponent = () => {
     }
   }, [
     searchParams,
-    feedsData,
+    allFeeds,
     feedsLoading,
     hasNextPage,
     isFetchingNextPage,
@@ -1553,26 +1151,19 @@ const FeedPostComponent = () => {
     openCommentDeepLink,
   ]);
 
-  console.log("Comments by feed ID:", commentsByFeedId);
-  // Error state — checked here (after all hooks) to keep the hook order stable.
-  if (feedsError) {
-    // A deleted/deactivated account is already being torn down by the global
-    // query-cache handler (ReactQueryProvider → handleAccountInactive), which
-    // redirects to /auth. Show the friendly copy for the moment in between
-    // instead of the raw backend string.
-    const isAccountGone = isAccountInactiveError(feedsError);
-    return (
-      <div className={styles.feed_post_main_container}>
-        <div className={styles.error_message}>
-          <p>
-            {isAccountGone
-              ? "Signing you out…"
-              : `Error loading feeds: ${getRequestErrorMessage(feedsError, "Please try again.")}`}
-          </p>
-        </div>
-      </div>
-    );
-  }
+  // Only when there is nothing to show: a failed refresh or next page must not
+  // take away the posts already on screen.
+  // A deleted/deactivated account is already being torn down by the global
+  // query-cache handler (ReactQueryProvider → handleAccountInactive), which
+  // redirects to /auth. Show the friendly copy for the moment in between
+  // instead of the raw backend string.
+  const feedErrorText = !feedsError
+    ? null
+    : isAccountInactiveError(feedsError)
+      ? "Signing you out…"
+      : `Error loading feeds: ${getRequestErrorMessage(feedsError, "Please try again.")}`;
+  const isWaitingForSearch =
+    isSearching || (!!serverSearchInput && (isPlaceholderData || feedsLoading));
 
   return (
     <div className={styles.feed_post_main_container}>
@@ -1608,10 +1199,13 @@ const FeedPostComponent = () => {
                 className={stylesheet.search_panel}
                 suppressHydrationWarning
               />
-              {displaySearchInput.length > 2 && isSearching ? (
+              {isWaitingForSearch ? (
                 <span className={stylesheet.searching_indicator}>
                   <span className="inline-block">
-                    <LoaderCircle className="w-4 h-4 mt-[-3px] text-white animate-spin" />
+                    <LoaderCircle
+                      aria-label="Searching"
+                      className="w-4 h-4 mt-[-3px] text-white animate-spin"
+                    />
                   </span>
                 </span>
               ) : displaySearchInput.length > 0 ? (
@@ -1630,74 +1224,15 @@ const FeedPostComponent = () => {
         </div>
       </div>
 
-      <div className={styles.feed_post_items_wrapper}>
+      <div ref={listRef} className={styles.feed_post_items_wrapper}>
         {allFeeds.length > 0 ? (
           allFeeds.map((feed) => {
             // ✅ move logic here
-            const likesCount =
-              feed.post_counter.likes_count === "None"
-                ? 0
-                : Number(feed.post_counter.likes_count);
-
-            const commentsCount =
-              feed.post_counter.comments_count === "None"
-                ? 0
-                : Number(feed.post_counter.comments_count);
-
-            const isLikedByMe = feed.activity.is_liked;
-
-            const Default =
-              feed?.author?.type === "company" ? CompanyDefaultImg : null;
-
-            const getRepostInfo = (
-              sharedList: any[],
-              currentUserId: string | undefined,
-            ) => {
-              if (
-                !sharedList ||
-                !Array.isArray(sharedList) ||
-                sharedList.length === 0
-              ) {
-                return null;
-              }
-
-              const currentUserInList = sharedList.find(
-                (u: any) => u.id === currentUserId,
-              );
-              const others = sharedList.filter(
-                (u: any) => u.id !== currentUserId,
-              );
-
-              let text = "";
-              if (currentUserInList) {
-                if (others.length === 0) {
-                  text = "You reposted this";
-                } else if (others.length === 1) {
-                  text = `You and ${others[0].first_name} ${others[0].last_name} reposted this`;
-                } else {
-                  text = `You, ${others[0].first_name} ${others[0].last_name} and +${
-                    others.length - 1
-                  } others reposted this`;
-                }
-              } else {
-                if (sharedList.length === 1) {
-                  text = `${sharedList[0].first_name} ${sharedList[0].last_name} reposted this`;
-                } else if (sharedList.length === 2) {
-                  text = `${sharedList[0].first_name} ${sharedList[0].last_name} and ${sharedList[1].first_name} ${sharedList[1].last_name} reposted this`;
-                } else {
-                  text = `${sharedList[0].first_name} ${sharedList[0].last_name} and +${
-                    sharedList.length - 1
-                  } others reposted this`;
-                }
-              }
-
-              // Get avatars (max 3), put current user first if present
-              const avatarUsers = currentUserInList
-                ? [currentUserInList, ...others].slice(0, 3)
-                : sharedList.slice(0, 3);
-
-              return { text, avatarUsers };
-            };
+            const likesCount = toCount(feed.post_counter?.likes_count);
+            const commentsCount = toCount(feed.post_counter?.comments_count);
+            const sharesCount = toCount(feed.post_counter?.shares_count);
+            const openAuthor = () =>
+              router.push(feedAuthorPath(feed.author, user?.id));
 
             return (
               <div key={feed.id} className={styles.feed_post_items}>
@@ -1766,38 +1301,19 @@ const FeedPostComponent = () => {
                   <div className={styles.feed_post_item_header_left}>
                     <div
                       className={styles.feed_post_item_header_left_img}
-                      onClick={() =>
-                        router.push(
-                          `/${
-                            feed?.author?.type === "company"
-                              ? "company"
-                              : "user"
-                          }/${feed?.author?.id}`,
-                        )
-                      }
+                      onClick={openAuthor}
                     >
-                      <Image
-                        src={
-                          feed?.author?.color_url ||
-                          feed?.author?.logo_url ||
-                          Default
-                        }
-                        width={50}
-                        height={50}
-                        alt="profile"
-                      />
+                      <FeedAuthorImage author={feed.author} />
                     </div>
                     <div
                       className={styles.feed_post_item_header_left_name}
-                      onClick={() =>
-                        router.push(`/company/${feed?.author?.id}`)
-                      }
+                      onClick={openAuthor}
                     >
                       <h4 style={isLight ? { color: "#040F1F" } : undefined}>
                         {feed?.author?.name}
                       </h4>
                       <p style={isLight ? { color: "#888888" } : undefined}>
-                        {getTimeAgo(feed?.created_at)}
+                        {getFeedTimeAgo(feed?.created_at)}
                       </p>
                     </div>
                   </div>
@@ -1906,42 +1422,10 @@ const FeedPostComponent = () => {
                   <div className={styles.feed_post_item_body_images}>
                     <FeedGallery
                       feed={feed}
-                      onModalClose={(state: any) => {
-                        if (feedsData?.pages) {
-                          const updatedPages = feedsData.pages.map((page) => ({
-                            ...page,
-                            data: {
-                              ...page.data,
-                              result:
-                                page.data?.result?.map((f: any) => {
-                                  if (f.id === state.feedId) {
-                                    return {
-                                      ...f,
-                                      activity: {
-                                        ...f.activity,
-                                        is_liked: state.isLiked,
-                                        is_shared: state.isReposted,
-                                      },
-                                      post_counter: {
-                                        ...f.post_counter,
-                                        likes_count: state.likes.toString(),
-                                        comments_count:
-                                          state.comments.toString(),
-                                        shares_count: state.shares.toString(),
-                                      },
-                                    };
-                                  }
-                                  return f;
-                                }) || [],
-                            },
-                          }));
-                          queryClient.setQueryData(
-                            ["feeds", serverSearchInput],
-                            {
-                              pages: updatedPages,
-                              pageParams: feedsData.pageParams,
-                            },
-                          );
+                      onModalClose={() => {
+                        // Comments may have been added or removed there.
+                        if (openCommentSections.has(feed.id)) {
+                          void loadLatestComments(feed.id);
                         }
                       }}
                     />
@@ -1985,8 +1469,7 @@ const FeedPostComponent = () => {
                           </span>
                         )}
                         {(likesCount > 0 || commentsCount > 0) &&
-                          feed.post_counter.shares_count !== "None" &&
-                          Number(feed.post_counter.shares_count) > 0 &&
+                          sharesCount > 0 &&
                           " | "}
                         <span
                           onClick={() =>
@@ -1997,9 +1480,8 @@ const FeedPostComponent = () => {
                           }
                           style={{ cursor: "pointer" }}
                         >
-                          {feed.post_counter.shares_count !== "None" &&
-                            Number(feed.post_counter.shares_count) > 0 &&
-                            `${Number(feed.post_counter.shares_count)} ${Number(feed.post_counter.shares_count) === 1 ? "Repost" : "Reposts"}`}
+                          {sharesCount > 0 &&
+                            `${sharesCount} ${sharesCount === 1 ? "Repost" : "Reposts"}`}
                         </span>
                       </span>
                     </div>
@@ -2012,24 +1494,12 @@ const FeedPostComponent = () => {
                         className={
                           styles.feed_post_item_body_bottom_area_right_like
                         }
-                        onMouseEnter={(e) => handleReactionHover(feed.id, e)}
-                        onMouseLeave={handleReactionLeave}
-                        onClick={() => {
-                          const action =
-                            feed?.activity?.is_liked === true
-                              ? "remove"
-                              : "add";
-                          handleAddReaction({
-                            id: feed.id,
-                            type: "like",
-                            action,
-                          });
-                        }}
+                        onClick={() => handleLike(feed)}
                         style={{
                           opacity:
-                            likeLoadingId === feed.id.toString() ? 0.5 : 1,
+                            likingIds.has(String(feed.id)) ? 0.5 : 1,
                           pointerEvents:
-                            likeLoadingId === feed.id.toString()
+                            likingIds.has(String(feed.id))
                               ? "none"
                               : "auto",
                         }}
@@ -2215,20 +1685,19 @@ const FeedPostComponent = () => {
                         className={
                           styles.feed_post_item_body_bottom_area_right_repost
                         }
-                        // onClick={() => handleRepost(feed.id)}
                         onClick={() => {
                           if (feed?.activity?.is_shared) {
                             setUnrepostConfirmModal({ feedId: feed.id });
                           } else {
-                            handleRepost(feed.id);
+                            handleRepost(feed.id, true);
                           }
                         }}
                         style={{
                           cursor: "pointer",
                           opacity:
-                            repostLoadingId === feed.id.toString() ? 0.5 : 1,
+                            repostingIds.has(String(feed.id)) ? 0.5 : 1,
                           pointerEvents:
-                            repostLoadingId === feed.id.toString()
+                            repostingIds.has(String(feed.id))
                               ? "none"
                               : "auto",
                         }}
@@ -2306,11 +1775,11 @@ const FeedPostComponent = () => {
                       display: openCommentSections.has(feed.id)
                         ? "block"
                         : "none",
+                      // No fixed height: the list inside has its own, and a
+                      // tall draft or a picked image used to cut its bottom off.
                       maxHeight: openCommentSections.has(feed.id)
-                        ? "600px"
+                        ? "none"
                         : "0px",
-                      overflow: "hidden",
-                      transition: "max-height 0.3s ease-in-out",
                     }}
                   >
                     <div
@@ -2361,11 +1830,7 @@ const FeedPostComponent = () => {
                       }
                     >
                       <p className={isLight ? "text-[#888888]" : undefined}>
-                        Most relevent comments (
-                        {feed.post_counter.comments_count
-                          ? feed.post_counter.comments_count
-                          : 0}
-                        ){" "}
+                        Most relevant comments ({commentsCount})
                       </p>
                       <div
                         className={`${styles.feed_post_item_body_bottom_area_right_comment_list_comment_area_bottom_items} hide-scrollbar`}
@@ -2553,15 +2018,17 @@ const FeedPostComponent = () => {
                                             overflow: "hidden",
                                           }}
                                         >
-                                          {comment.author?.id === user?.id ? (
+                                          {user?.id &&
+                                          comment.author?.id === user.id ? (
                                             <div
-                                              onClick={() =>
+                                              onClick={() => {
+                                                setCommentMenuOpen(null);
                                                 setDeleteConfirmModal({
                                                   commentId:
                                                     comment.id || comment._id,
                                                   feedId: feed.id,
-                                                })
-                                              }
+                                                });
+                                              }}
                                               style={{
                                                 padding: "8px 16px",
                                                 cursor: "pointer",
@@ -3091,17 +2558,33 @@ const FeedPostComponent = () => {
                             ),
                           )
                         ) : (
-                          <p className="text-sm text-[#FFF]">No comments</p>
+                          <p className="text-sm">
+                            {/* Only replies so far: their comments follow. */}
+                            {commentsByFeedId[feed.id]?.hasMore
+                              ? "Loading comments..."
+                              : "No comments"}
+                          </p>
                         )}
 
                         {/* Infinite scroll: auto-loads the next page of comments
                             as the sentinel scrolls into view (replaces the old
                             "Load more comments…" button). Same page+limit fetch. */}
                         <CommentScrollSentinel
-                          hasMore={!!commentsByFeedId[feed.id]?.hasMore}
+                          hasMore={
+                            !!commentsByFeedId[feed.id]?.hasMore &&
+                            !commentsByFeedId[feed.id]?.loading &&
+                            !commentsByFeedId[feed.id]?.refreshing &&
+                            !commentsByFeedId[feed.id]?.moreError
+                          }
                           isLoading={loadingMore}
                           onLoadMore={() => loadMoreComments(feed.id)}
                         />
+                        {commentsByFeedId[feed.id]?.moreError && (
+                          <LoadMoreError
+                            message={commentsByFeedId[feed.id].moreError!}
+                            onRetry={() => loadMoreComments(feed.id)}
+                          />
+                        )}
                       </div>
                     </div>
                   </div>
@@ -3113,6 +2596,10 @@ const FeedPostComponent = () => {
           <>
             {feedsLoading ? (
               <FeedPostSkeleton />
+            ) : feedErrorText ? (
+              <div className={styles.error_message}>
+                <p>{feedErrorText}</p>
+              </div>
             ) : (
               <div
                 className="text-center"
@@ -3138,7 +2625,7 @@ const FeedPostComponent = () => {
                     fontWeight: "600",
                   }}
                 >
-                  No posts yet
+                  {serverSearchInput ? "No posts found" : "No posts yet"}
                 </p>
                 <p
                   style={{
@@ -3147,19 +2634,30 @@ const FeedPostComponent = () => {
                     fontSize: "12px",
                   }}
                 >
-                  Be the first to share something
+                  {serverSearchInput
+                    ? "Try a different search"
+                    : "Be the first to share something"}
                 </p>
               </div>
             )}
           </>
         )}
-      </div>
-      <div ref={observerTarget}>
-        {isFetchingNextPage && (
-          <div className='flex items-center justify-center py-6'>
-            <div className='animate-spin rounded-full h-6 w-6 border-b-2 border-blue-500'></div>
-          </div>
-        )}
+        <div ref={observerTarget} className="shrink-0">
+          {isFetchingNextPage && (
+            <div className="flex items-center justify-center py-6">
+              <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-500"></div>
+            </div>
+          )}
+          {isFetchNextPageError && !isFetchingNextPage && (
+            <LoadMoreError
+              message={getRequestErrorMessage(
+                feedsError,
+                "More posts could not be loaded.",
+              )}
+              onRetry={() => fetchNextPage()}
+            />
+          )}
+        </div>
       </div>
       {fullscreenCommentImage && (
         <div
@@ -3248,7 +2746,7 @@ const FeedPostComponent = () => {
         onClose={() => setUnrepostConfirmModal(null)}
         onConfirm={() => {
           if (unrepostConfirmModal) {
-            handleRepost(unrepostConfirmModal.feedId);
+            handleRepost(unrepostConfirmModal.feedId, false);
             setUnrepostConfirmModal(null);
           }
         }}
@@ -3256,7 +2754,10 @@ const FeedPostComponent = () => {
         message="Are you sure?"
         confirmText="Yes"
         cancelText="No"
-        isLoading={repostLoadingId === unrepostConfirmModal?.feedId}
+        isLoading={
+          !!unrepostConfirmModal &&
+          repostingIds.has(unrepostConfirmModal.feedId)
+        }
         loadingText="Removing..."
       />
 

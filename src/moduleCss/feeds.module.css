@@ -906,6 +906,8 @@ background: #20bdff1a;
     font-size: 14px;
     line-height: 20px;
     word-break: break-word;
+    /* Keep the line breaks the writer typed. */
+    white-space: pre-line;
 }
 .feed_post_item_body_bottom_area_right_comment_list_comment_area_bottom_items{
   max-height: 521px;
@@ -1375,6 +1377,11 @@ background: #20bdff1a;
 }
 .feed_gallery_modal_post_content {
   max-width: 100%;
+  /* The desktop 384px is wider than a phone's viewer and was cut off. */
+  min-width: 0;
+  /* Take the height the image leaves, or the last comments are out of reach. */
+  flex: 1;
+  min-height: 0;
 }
 .feed_post_item_body_bottom_area_right
 {

@@ -66,6 +66,17 @@ describe("groupComments", () => {
     expect(grouped[0].replies).toEqual([]);
   });
 
+  it("leaves an orphan reply out while older pages are still to come", () => {
+    const nested = { id: "n==", parent_id: adminReply.id };
+    const other = { id: "o==", parent_id: null };
+    const page = [nested, adminReply, other];
+    expect(groupComments(page, { hasMore: true }).map((g) => g.id)).toEqual(["o=="]);
+    const all = groupComments([...page, parent], { hasMore: true });
+    expect(all.map((g) => [g.id, g.replies.length])).toEqual([["o==", 0], [parent.id, 2]]);
+    // Nothing more to load: shown on its own rather than lost.
+    expect(groupComments(page, { hasMore: false }).map((g) => g.id)).toContain(adminReply.id);
+  });
+
   it("sorts a parent's replies oldest-first", () => {
     const older = {
       id: "old==",

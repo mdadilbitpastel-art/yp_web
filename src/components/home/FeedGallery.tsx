@@ -2,11 +2,24 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react'
 import styles from '@/moduleCss/feeds.module.css'
 import Image from 'next/image'
-import { getTimeAgo } from '@/helpers/getTimeAgo'
+import {
+  feedAuthorPath,
+  getCompactTimeAgo,
+  getFeedTimeAgo
+} from '@/helpers/feedDisplay'
+import { toCount } from '@/lib/feedCache'
+import {
+  COMMENTS_PAGE_SIZE,
+  commentImageError,
+  commentItems,
+  hasMoreComments,
+  newComments
+} from '@/lib/feedComments'
+import FeedAuthorImage from './FeedAuthorImage'
+import LoadMoreError from './LoadMoreError'
+import { getRequestErrorMessage } from '@/lib/networkError'
 import ReadMoreCaption from './ReadMoreCaption'
-import CompanyDefaultImg from '../../../public/images/company-logo-default.svg'
 import { toast } from 'react-toastify'
-import { showRequestError } from '@/lib/offlineToast'
 import MediaUpload from '@/../public/images/media_upload.svg'
 import { MessageSquareX, Repeat2, Trash2, X } from 'lucide-react'
 import { fetchComments } from '@/services/feeds.services'
@@ -41,7 +54,6 @@ import {
   useAddComment,
   useDeleteComment
 } from '@/app/hooks/feedMutations'
-import { isUnauthenticatedError } from '@/lib/authError'
 import ConfirmModal from '../commonUI/ConfirmModal'
 import ReportDialog from '../moderation/ReportDialog'
 import { useTheme } from '@/context/ThemeContext'
@@ -84,14 +96,7 @@ interface FeedData {
 
 interface FeedGalleryProps {
   feed: FeedData
-  onModalClose?: (state: {
-    feedId: string | number
-    likes: number
-    comments: number
-    shares: number
-    isLiked: boolean
-    isReposted: boolean
-  }) => void
+  onModalClose?: () => void
 }
 
 // ─── FeedGallery (thumbnail grid) ─────────────────────────────────────────────
@@ -115,37 +120,6 @@ const FeedGallery: React.FC<FeedGalleryProps> = ({ feed, onModalClose }) => {
   )
   const handleCloseModal = useCallback(() => setSelectedImageIndex(null), [])
 
-  const handlePrevImage = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation()
-      setSelectedImageIndex(prev =>
-        prev === null ? 0 : prev === 0 ? mediaUrls.length - 1 : prev - 1
-      )
-    },
-    [mediaUrls.length]
-  )
-
-  const handleNextImage = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation()
-      setSelectedImageIndex(prev =>
-        prev === null ? 0 : prev === mediaUrls.length - 1 ? 0 : prev + 1
-      )
-    },
-    [mediaUrls.length]
-  )
-
-  React.useEffect(() => {
-    if (selectedImageIndex === null) return
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') handlePrevImage(e as any)
-      if (e.key === 'ArrowRight') handleNextImage(e as any)
-      if (e.key === 'Escape') handleCloseModal()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [selectedImageIndex, handlePrevImage, handleNextImage, handleCloseModal])
-
   if (imageCount === 0) return null
 
   return (
@@ -166,14 +140,21 @@ const FeedGallery: React.FC<FeedGalleryProps> = ({ feed, onModalClose }) => {
               key={`${feed.id}-media-${index}`}
               className={`${styles.feed_post_item_body_images_item} ${styles.feed_gallery_item_contain}`}
               style={getImageItemStyle(imageCount, index)}
-              onClick={() => !isOverlay && handleImageClick(index)}
+              onClick={() => handleImageClick(index)}
               role='button'
               tabIndex={0}
               onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ')
-                  !isOverlay && handleImageClick(index)
+                if (e.key === 'Enter' || e.key === ' ') {
+                  // Space would also scroll the feed.
+                  e.preventDefault()
+                  handleImageClick(index)
+                }
               }}
-              aria-label={`Image ${index + 1}`}
+              aria-label={
+                isOverlay
+                  ? `Image ${index + 1}, and ${imageCount - 4} more`
+                  : `Image ${index + 1}`
+              }
             >
               <Image
                 src={image}
@@ -187,10 +168,7 @@ const FeedGallery: React.FC<FeedGalleryProps> = ({ feed, onModalClose }) => {
                 }}
               />
               {isOverlay && (
-                <div
-                  className={styles.feed_gallery_overlay}
-                  onClick={() => handleImageClick(index)}
-                >
+                <div className={styles.feed_gallery_overlay}>
                   <span className={styles.feed_gallery_overlay_text}>
                     +{imageCount - 4}
                   </span>
@@ -207,8 +185,6 @@ const FeedGallery: React.FC<FeedGalleryProps> = ({ feed, onModalClose }) => {
           images={mediaUrls}
           currentIndex={selectedImageIndex}
           onClose={handleCloseModal}
-          onPrev={handlePrevImage}
-          onNext={handleNextImage}
           feed={feed}
           onModalClose={onModalClose}
         />
@@ -223,17 +199,8 @@ interface ImageModalProps {
   images: string[]
   currentIndex: number
   onClose: () => void
-  onPrev: (e: React.MouseEvent) => void
-  onNext: (e: React.MouseEvent) => void
   feed: FeedData
-  onModalClose?: (state: {
-    feedId: string | number
-    likes: number
-    comments: number
-    shares: number
-    isLiked: boolean
-    isReposted: boolean
-  }) => void
+  onModalClose?: () => void
 }
 
 const ImageModal: React.FC<ImageModalProps> = ({
@@ -250,24 +217,13 @@ const ImageModal: React.FC<ImageModalProps> = ({
     (userProfileData as any)?.data || (userProfileData as any)
   const feedId = feed.id.toString()
 
-  // ─── Local interaction state ───────────────────────────────────────────────
-  const [localLikesCount, setLocalLikesCount] = useState(
-    feed.post_counter?.likes_count === 'None'
-      ? 0
-      : Number(feed.post_counter?.likes_count || 0)
-  )
-  const [localCommentsCount, setLocalCommentsCount] = useState(
-    feed.post_counter?.comments_count === 'None'
-      ? 0
-      : Number(feed.post_counter?.comments_count || 0)
-  )
-  const [localSharesCount, setLocalSharesCount] = useState(
-    feed.post_counter?.shares_count === 'None'
-      ? 0
-      : Number(feed.post_counter?.shares_count || 0)
-  )
-  const [isLiked, setIsLiked] = useState(feed.activity?.is_liked || false)
-  const [isShared, setIsShared] = useState(feed.activity?.is_shared || false)
+  // Straight from the loaded feed (see feedMutations), so the viewer and the
+  // post behind it always say the same.
+  const likesCount = toCount(feed.post_counter?.likes_count)
+  const commentsCount = toCount(feed.post_counter?.comments_count)
+  const sharesCount = toCount(feed.post_counter?.shares_count)
+  const isLiked = Boolean(feed.activity?.is_liked)
+  const isShared = Boolean(feed.activity?.is_shared)
 
   // ─── Comment input state ───────────────────────────────────────────────────
   const [commentInput, setCommentInput] = useState('')
@@ -309,14 +265,20 @@ const ImageModal: React.FC<ImageModalProps> = ({
   const [currentSlide, setCurrentSlide] = useState(currentIndex + 1)
 
   // ─── Auth gate ─────────────────────────────────────────────────────────────
-  const { ensureAuthed, openGate, gateModal: authGateModal } = useAuthGate()
+  const {
+    ensureAuthed,
+    openGate,
+    gateModal: authGateModal,
+    isGateOpen
+  } = useAuthGate()
 
   // ─── React Query mutations ─────────────────────────────────────────────────
   const addReactionMutation = useAddReaction({
     onUnauthenticated: () => openGate('like this post')
   })
   const repostMutation = useRepost({
-    onUnauthenticated: () => openGate('repost this')
+    onUnauthenticated: () => openGate('repost this'),
+    user: loggedInUser
   })
   const addCommentMutation = useAddComment({
     onUnauthenticated: () => openGate('comment on this post')
@@ -333,44 +295,50 @@ const ImageModal: React.FC<ImageModalProps> = ({
     error: commentsError,
     fetchNextPage,
     hasNextPage,
-    isFetchingNextPage
+    isFetchingNextPage,
+    isFetchNextPageError
   } = useInfiniteQuery({
     queryKey: ['comments', feedId],
     queryFn: async ({ pageParam }) => {
       const res = await fetchComments({
         id: feedId,
-        limit: 5,
+        limit: COMMENTS_PAGE_SIZE,
         page: pageParam as number
       })
-      const items: any[] = Array.isArray((res as any)?.data?.result)
-        ? (res as any).data.result
-        : Array.isArray((res as any)?.data)
-        ? (res as any).data
-        : Array.isArray((res as any)?.result)
-        ? (res as any).result
-        : Array.isArray(res as any)
-        ? (res as any)
-        : []
-      return items
+      return commentItems(res)
     },
+    // Always look for new comments when the viewer opens.
+    staleTime: 0,
     getNextPageParam: (_lastPage, _allPages, lastPageParam) =>
-      _lastPage.length === 5 ? (lastPageParam as number) + 1 : undefined,
+      hasMoreComments(_lastPage) ? (lastPageParam as number) + 1 : undefined,
     initialPageParam: 1
   })
 
   // Pages are already in newest→oldest order; flatten directly
   const allComments = React.useMemo(() => {
     if (!commentsData?.pages) return []
-    return commentsData.pages.flat()
+    // A comment posted meanwhile pushes an older one onto the next page too.
+    return commentsData.pages.reduce<any[]>(
+      (all, page) => [...all, ...newComments(all, page)],
+      []
+    )
   }, [commentsData])
 
   // DISPLAY-ONLY grouped view derived from the FLAT comment list, so existing
   // add/delete/optimistic logic keeps operating on `allComments` untouched.
   // See src/helpers/groupComments.ts.
   const groupedComments = React.useMemo<GroupedComment[]>(
-    () => groupComments(allComments),
-    [allComments]
+    () => groupComments(allComments, { hasMore: hasNextPage }),
+    [allComments, hasNextPage]
   )
+
+  // A page can hold only replies to older comments: go on until there is
+  // something to show.
+  const nothingToShowYet =
+    hasNextPage && groupedComments.length === 0 && !commentsIsError
+  useEffect(() => {
+    if (nothingToShowYet && !isFetchingNextPage) fetchNextPage()
+  }, [nothingToShowYet, isFetchingNextPage, fetchNextPage])
 
   // ─── Carousel counter ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -385,16 +353,6 @@ const ImageModal: React.FC<ImageModalProps> = ({
     }
   }, [api])
 
-  // ─── ESC for fullscreen image ──────────────────────────────────────────────
-  useEffect(() => {
-    if (!fullscreenCommentImage) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFullscreenCommentImage(null)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [fullscreenCommentImage])
-
   // ─── Close comment menu on outside click ──────────────────────────────────
   useEffect(() => {
     if (!commentMenuOpen) return
@@ -407,111 +365,25 @@ const ImageModal: React.FC<ImageModalProps> = ({
   }, [commentMenuOpen])
 
   // ─── Like ─────────────────────────────────────────────────────────────────
+  // A failure is reported and taken back by the hooks (feedMutations).
   const handleAddReaction = () => {
     ensureAuthed('like this post', () => {
       if (addReactionMutation.isPending) return
-      const action = isLiked ? 'remove' : 'add'
-
-      // Optimistic
-      setIsLiked(action === 'add')
-      setLocalLikesCount(prev =>
-        action === 'add' ? prev + 1 : Math.max(0, prev - 1)
-      )
-
-      addReactionMutation.mutate(
-        { id: feedId, type: 'like', action },
-        {
-          onError: error => {
-            // Rollback
-            setIsLiked(action !== 'add')
-            setLocalLikesCount(prev =>
-              action === 'add' ? Math.max(0, prev - 1) : prev + 1
-            )
-            // The hook opens the login prompt when the session has ended.
-            if (isUnauthenticatedError(error)) return
-            showRequestError(error, 'Failed to update reaction')
-          }
-        }
-      )
+      addReactionMutation.mutate({
+        id: feedId,
+        type: 'like',
+        action: isLiked ? 'remove' : 'add'
+      })
     })
   }
 
   // ─── Repost ───────────────────────────────────────────────────────────────
-  // const handleRepost = () => {
-  //   if (repostMutation.isPending) return;
-
-  //   // If already reposted, show the undo confirm modal instead
-  //   if (isShared) {
-  //     setUnrepostConfirmModal(true);
-  //     return;
-  //   }
-
-  //   // Optimistic add
-  //   setIsShared(true);
-  //   setLocalSharesCount((prev) => prev + 1);
-
-  //   repostMutation.mutate(
-  //     { id: feedId, type: "repost", action: "add" },
-  //     {
-  //       // onSuccess: () => toast.success("Repost successfully"),
-  //       onError: () => {
-  //         setIsShared(false);
-  //         setLocalSharesCount((prev) => Math.max(0, prev - 1));
-  //         toast.error("Failed to repost");
-  //       },
-  //     },
-  //   );
-  // };
-
-  // const handleUndoRepost = () => {
-  //   if (repostMutation.isPending) return;
-
-  //   // Optimistic remove
-  //   setIsShared(false);
-  //   setLocalSharesCount((prev) => Math.max(0, prev - 1));
-
-  //   repostMutation.mutate(
-  //     { id: feedId, type: "repost", action: "remove" },
-  //     {
-  //       // onSuccess: () => toast.success("Repost removed"),
-  //       onError: () => {
-  //         setIsShared(true);
-  //         setLocalSharesCount((prev) => prev + 1);
-  //         toast.error("Failed to remove repost");
-  //       },
-  //     },
-  //   );
-  // };\
-
-  // Replace your existing handleUndoRepost function with this:
-
   const handleUndoRepost = () => {
     ensureAuthed('repost this', () => {
       if (repostMutation.isPending) return
-
-      // Optimistic remove
-      setIsShared(false)
-      setLocalSharesCount(prev => Math.max(0, prev - 1))
-
-      repostMutation.mutate(
-        { id: feedId, type: 'repost', action: 'remove' },
-        {
-          onSuccess: () => {
-            // Don't invalidate queries here — optimistic state is already correct.
-            // The parent gets synced via handleModalClose → onModalClose callback.
-          },
-          onError: error => {
-            setIsShared(true)
-            setLocalSharesCount(prev => prev + 1)
-            if (isUnauthenticatedError(error)) return
-            showRequestError(error, 'Failed to remove repost')
-          }
-        }
-      )
+      repostMutation.mutate({ id: feedId, type: 'repost', action: 'remove' })
     })
   }
-
-  // Also update handleRepost the same way to be consistent:
 
   const handleRepost = () => {
     ensureAuthed('repost this', () => {
@@ -521,25 +393,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
         setUnrepostConfirmModal(true)
         return
       }
-
-      // Optimistic add
-      setIsShared(true)
-      setLocalSharesCount(prev => prev + 1)
-
-      repostMutation.mutate(
-        { id: feedId, type: 'repost', action: 'add' },
-        {
-          onSuccess: () => {
-            // No query invalidation — local state is the source of truth
-          },
-          onError: error => {
-            setIsShared(false)
-            setLocalSharesCount(prev => Math.max(0, prev - 1))
-            if (isUnauthenticatedError(error)) return
-            showRequestError(error, 'Failed to repost')
-          }
-        }
-      )
+      repostMutation.mutate({ id: feedId, type: 'repost', action: 'add' })
     })
   }
 
@@ -577,7 +431,6 @@ const ImageModal: React.FC<ImageModalProps> = ({
       const [first = [], ...rest] = old.pages
       return { ...old, pages: [[optimisticComment, ...first], ...rest] }
     })
-    setLocalCommentsCount(prev => prev + 1)
 
     // Reset input immediately (snappy UX)
     setCommentInput('')
@@ -592,34 +445,50 @@ const ImageModal: React.FC<ImageModalProps> = ({
     ) as HTMLTextAreaElement
     if (textarea) textarea.style.height = '40px'
 
-    addCommentMutation.mutate(
-      {
+    const changeTemp = (change: (page: any[]) => any[]) =>
+      queryClient.setQueryData(['comments', feedId], (old: any) =>
+        old ? { ...old, pages: old.pages.map(change) } : old
+      )
+
+    // `then`, not the callbacks of `mutate`: those do not run when the viewer
+    // is closed before the answer comes.
+    addCommentMutation
+      .mutateAsync({
         id: feedId,
         body: commentText,
         ...(selectedFile && { attachments: selectedFile })
-      },
-      {
-        onSuccess: () => {
-          // Replace optimistic entry with real data from server
-          queryClient.invalidateQueries({ queryKey: ['comments', feedId] })
-          // toast.success('Comment added!')
-        },
-        onError: () => {
-          // Remove optimistic entry
-          queryClient.setQueryData(['comments', feedId], (old: any) => {
-            if (!old) return old
-            return {
-              ...old,
-              pages: old.pages.map((page: any[]) =>
-                page.filter((c: any) => c._tempId !== tempId)
+      })
+      .then(
+        (data: any) => {
+          const id = data?.data?.data?.result?.[0]?.id
+          const cached: any = queryClient.getQueryData(['comments', feedId])
+          const isListed = cached?.pages
+            .flat()
+            .some((c: any) => c._tempId === tempId)
+          if (id && isListed) {
+            // Now a normal comment, without reading every loaded page again.
+            changeTemp(page =>
+              page.map((c: any) =>
+                c._tempId === tempId ? { ...c, id, _optimistic: false } : c
               )
-            }
-          })
-          setLocalCommentsCount(prev => Math.max(0, prev - 1))
-          // toast.error('Failed to add comment')
+            )
+          } else {
+            queryClient.invalidateQueries({ queryKey: ['comments', feedId] })
+          }
+        },
+        () => {
+          // The hook has told the user.
+          changeTemp(page => page.filter((c: any) => c._tempId !== tempId))
+          // Give the draft back, unless a new one was started meanwhile.
+          setCommentInput(current => current || commentText)
+          if (selectedFile) {
+            setSelectedFile(current => current ?? selectedFile)
+            setFilePreview(
+              current => current ?? URL.createObjectURL(selectedFile)
+            )
+          }
         }
-      }
-    )
+      )
     })
   }
 
@@ -650,20 +519,18 @@ const ImageModal: React.FC<ImageModalProps> = ({
         )
       }
     })
-    setLocalCommentsCount(prev => Math.max(0, prev - totalRemoved))
-
-    deleteCommentMutation.mutate(
-      { id: commentId, action: 'delete', feedId },
-      {
-        onError: error => {
-          if (!isUnauthenticatedError(error)) {
-            showRequestError(error, 'Failed to delete comment. Please try again.')
-          }
-          // Restore by re-fetching
-          queryClient.invalidateQueries({ queryKey: ['comments', feedId] })
-        }
-      }
-    )
+    // `then`, not a callback of `mutate`: see handleAddComment.
+    deleteCommentMutation
+      .mutateAsync({
+        id: commentId,
+        action: 'delete',
+        feedId,
+        removed: totalRemoved
+      })
+      .catch(() => {
+        // Restore by re-fetching
+        queryClient.invalidateQueries({ queryKey: ['comments', feedId] })
+      })
     })
   }
 
@@ -671,16 +538,14 @@ const ImageModal: React.FC<ImageModalProps> = ({
   const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    if (!file.type.startsWith('image/')) {
-      toast.error('Only image files are allowed')
-      e.target.value = ''
+    // Cleared so that picking the same file again is noticed and checked too.
+    e.target.value = ''
+    const problem = commentImageError(file)
+    if (problem) {
+      toast.error(problem)
       return
     }
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('Image must be less than 5MB')
-      e.target.value = ''
-      return
-    }
+    if (filePreview) URL.revokeObjectURL(filePreview)
     setSelectedFile(file)
     setFilePreview(URL.createObjectURL(file))
   }
@@ -694,32 +559,49 @@ const ImageModal: React.FC<ImageModalProps> = ({
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
-  // ─── Compact time helper ──────────────────────────────────────────────────
-  const getCompactTimeAgo = (date: string) => {
-    const diff = Math.floor((Date.now() - new Date(date).getTime()) / 1000)
-    if (diff < 60) return 'now'
-    if (diff < 3600) return `${Math.floor(diff / 60)}m`
-    if (diff < 86400) return `${Math.floor(diff / 3600)}h`
-    if (diff < 604800) return `${Math.floor(diff / 86400)}d`
-    // 2592000 = 30d, matching the month divisor on the next line. The old 28d
-    // cutoff (2419200) left days 28–29 falling through to floor(d / 30) = "0mo".
-    if (diff < 2592000) return `${Math.floor(diff / 604800)}w`
-    if (diff < 31536000) return `${Math.floor(diff / 2592000)}mo`
-    return `${Math.floor(diff / 31536000)}y`
-  }
-
-  // ─── Sync state to parent on close ────────────────────────────────────────
   const handleModalClose = () => {
-    onModalClose?.({
-      feedId: feed.id,
-      likes: localLikesCount,
-      comments: localCommentsCount,
-      shares: localSharesCount,
-      isLiked,
-      isReposted: isShared
-    })
+    onModalClose?.()
     onClose()
   }
+
+  // ─── Keyboard ───
+  // Re-attached on every render, so it always sees the open layers and counts.
+  useEffect(() => {
+    // Capture phase: runs before the pop-ups' own Escape listeners, i.e. while
+    // the layer that this Escape closes still counts as open.
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      // These close themselves.
+      if (isGateOpen || deleteConfirmModal || unrepostConfirmModal) return
+      if (fullscreenCommentImage) setFullscreenCommentImage(null)
+      else if (reportDialog) setReportDialog(null)
+      else if (commentMenuOpen) setCommentMenuOpen(null)
+      else handleModalClose()
+    }
+    const onArrow = (e: KeyboardEvent) => {
+      // Already handled by the carousel itself when it has the focus.
+      if (e.defaultPrevented) return
+      const typing = (e.target as HTMLElement).closest?.(
+        'input, textarea, [contenteditable]'
+      )
+      const layerOpen =
+        isGateOpen ||
+        deleteConfirmModal ||
+        unrepostConfirmModal ||
+        fullscreenCommentImage ||
+        reportDialog
+      if (typing || layerOpen) return
+      if (e.key === 'ArrowLeft') api?.scrollPrev()
+      if (e.key === 'ArrowRight') api?.scrollNext()
+    }
+    window.addEventListener('keydown', onEscape, true)
+    window.addEventListener('keydown', onArrow)
+    return () => {
+      window.removeEventListener('keydown', onEscape, true)
+      window.removeEventListener('keydown', onArrow)
+    }
+  })
+
   const { resolvedTheme } = useTheme()
   const isLight = resolvedTheme === 'light'
 
@@ -727,7 +609,11 @@ const ImageModal: React.FC<ImageModalProps> = ({
   return (
     <div
       className={styles.feed_gallery_modal}
-      onClick={handleModalClose}
+      // Only the backdrop itself: clicks in the pop-ups below bubble up to here
+      // as well and must not close the viewer.
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleModalClose();
+      }}
       role="dialog"
       aria-modal="true"
       aria-label="Post details"
@@ -808,22 +694,19 @@ const ImageModal: React.FC<ImageModalProps> = ({
               <div className={styles.feed_post_item_header}>
                 <div className={styles.feed_post_item_header_left}>
                   <div className={styles.feed_post_item_header_left_img}>
-                    <Image
-                      src={feed?.author?.logo_url || CompanyDefaultImg}
-                      width={50}
-                      height={50}
-                      alt="profile"
-                    />
+                    <FeedAuthorImage author={feed.author} />
                   </div>
                   <div className={styles.feed_post_item_header_left_name}>
                     <h4
                       onClick={() =>
-                        router.push(`/company/${feed?.author?.id}`)
+                        router.push(
+                              feedAuthorPath(feed.author, loggedInUser?.id),
+                            )
                       }
                     >
                       {feed?.author?.name}
                     </h4>
-                    <p>{getTimeAgo(feed?.created_at || "")}</p>
+                    <p>{getFeedTimeAgo(feed?.created_at)}</p>
                   </div>
                 </div>
               </div>
@@ -838,7 +721,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
                 {/* Stats row */}
                 <div className={styles.feed_post_item_modal_reaction}>
                   <div className={styles.feed_post_item_modal_reaction_left}>
-                    {localLikesCount > 0 && (
+                    {likesCount > 0 && (
                       <svg
                         xmlns="http://www.w3.org/2000/svg"
                         width={16}
@@ -858,8 +741,8 @@ const ImageModal: React.FC<ImageModalProps> = ({
                         styles.feed_post_item_body_bottom_area_left_reactions_text
                       }
                     >
-                      {localLikesCount > 0 &&
-                        `${localLikesCount} ${localLikesCount === 1 ? "Like" : "Likes"}`}
+                      {likesCount > 0 &&
+                        `${likesCount} ${likesCount === 1 ? "Like" : "Likes"}`}
                     </span>
                   </div>
                   <div
@@ -868,10 +751,10 @@ const ImageModal: React.FC<ImageModalProps> = ({
                     }
                   >
                     <span>
-                      {localCommentsCount > 0 &&
-                        `${localCommentsCount} ${localCommentsCount === 1 ? "Comment" : "Comments"}`}
-                      {localCommentsCount > 0 && localSharesCount > 0 && " | "}
-                      {localSharesCount > 0 && `${localSharesCount} ${localSharesCount === 1 ? "Repost" : "Reposts"}`}
+                      {commentsCount > 0 &&
+                        `${commentsCount} ${commentsCount === 1 ? "Comment" : "Comments"}`}
+                      {commentsCount > 0 && sharesCount > 0 && " | "}
+                      {sharesCount > 0 && `${sharesCount} ${sharesCount === 1 ? "Repost" : "Reposts"}`}
                     </span>
                   </div>
                 </div>
@@ -1227,18 +1110,18 @@ const ImageModal: React.FC<ImageModalProps> = ({
                     }
                   >
                     <p className={isLight ? "text-[#888888]" : undefined}>
-                      Most relevent comments ({localCommentsCount})
+                      Most relevant comments ({commentsCount})
                     </p>
                     <div
                       className={`${styles.feed_post_item_body_bottom_area_right_comment_list_comment_area_bottom_items} hide-scrollbar`}
                     >
-                      {commentsLoading ? (
+                      {commentsLoading || nothingToShowYet ? (
                         <p
                           className={`text-sm ${isLight ? "text-[#888888]" : "text-[#FFF]"}`}
                         >
                           Loading comments...
                         </p>
-                      ) : commentsIsError ? (
+                      ) : commentsIsError && allComments.length === 0 ? (
                         <p
                           className={`text-sm ${isLight ? "text-red-600" : "text-[#FFF]"}`}
                         >
@@ -1391,7 +1274,8 @@ const ImageModal: React.FC<ImageModalProps> = ({
                                           overflow: "hidden",
                                         }}
                                       >
-                                        {comment.author?.id ===
+                                        {loggedInUser?.id &&
+                                          comment.author?.id ===
                                         loggedInUser?.id ? (
                                           <div
                                             onClick={() => {
@@ -1626,7 +1510,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
                                       onClick={() => toggleReplies(parentKey)}
                                       aria-expanded={false}
                                     >
-                                      {`see ${moreToShow} more ${
+                                      {`View ${moreToShow} more ${
                                         moreToShow === 1 ? "reply" : "replies"
                                       }`}
                                       <span
@@ -1859,7 +1743,7 @@ const ImageModal: React.FC<ImageModalProps> = ({
                                       onClick={() => toggleReplies(parentKey)}
                                       aria-expanded={true}
                                     >
-                                      see less
+                                      Collapse replies
                                       <span
                                         className={
                                           styles.comment_replies_toggle_chevron
@@ -1900,10 +1784,19 @@ const ImageModal: React.FC<ImageModalProps> = ({
                         the sentinel scrolls into view (replaces the old "Load
                         more comments…" button). Same page+limit fetch. */}
                     <CommentScrollSentinel
-                      hasMore={!!hasNextPage}
+                      hasMore={!!hasNextPage && !isFetchNextPageError}
                       isLoading={isFetchingNextPage}
                       onLoadMore={() => fetchNextPage()}
                     />
+                    {isFetchNextPageError && !isFetchingNextPage && (
+                      <LoadMoreError
+                        message={getRequestErrorMessage(
+                          commentsError,
+                          "Failed to load more comments",
+                        )}
+                        onRetry={() => fetchNextPage()}
+                      />
+                    )}
                   </div>
                 </div>
               </div>

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Avatar from "../commonUI/Avatar";
@@ -27,6 +27,14 @@ const SharedListModal: React.FC<SharedListModalProps> = ({
   const router = useRouter();
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === "light";
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   const handleUserClick = (sharedUser: SharedUser) => {
     onClose();
@@ -68,6 +76,7 @@ const SharedListModal: React.FC<SharedListModalProps> = ({
         {/* Close Button */}
         <button
           onClick={onClose}
+          aria-label="Close"
           className={`absolute top-4 right-4 transition-colors ${
             isLight
               ? "text-gray-400 hover:text-gray-700"

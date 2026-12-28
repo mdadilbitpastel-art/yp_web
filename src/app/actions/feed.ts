@@ -81,17 +81,32 @@ export async function loadFeed(
   return { status: "OK", data: normalised };
 }
 
+/**
+ * The backend adds each commenter's gender. No page shows it, and this answer
+ * goes to signed-out visitors too, so it stays on the server.
+ */
+function withoutGender<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(withoutGender) as T;
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => key !== "gender")
+      .map(([key, inner]) => [key, withoutGender(inner)]),
+  ) as T;
+}
+
 /** POST /api/web/user/feed/comments — comments for a feed post (paginated). */
 export async function fetchCommentsAction(payload: {
   id: string;
   limit?: number;
   page?: number;
 }) {
-  // Pass the backend comments body through verbatim — `data` is `any` so the
+  // Pass the backend comments body through as it is — `data` is `any` so the
   // call sites that read `.data.result` | `.data` keep their original (axios
   // `any`) ergonomics (same rationale as NormalisedFeed.data above).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return api.post<any>(EP.commentsList, payload, { auth: "soft" });
+  const res = await api.post<any>(EP.commentsList, payload, { auth: "soft" });
+  return res.status === "OK" ? { ...res, data: withoutGender(res.data) } : res;
 }
 
 // ---------------------------------------------------------------------------

@@ -124,7 +124,14 @@ export function useAuthGate() {
     />
   );
 
-  return { ensureAuthed, openGate, gateModal, isAuthenticated, isResolving };
+  return {
+    ensureAuthed,
+    openGate,
+    gateModal,
+    isGateOpen: gateState.open,
+    isAuthenticated,
+    isResolving,
+  };
 }
 
 export default useAuthGate;

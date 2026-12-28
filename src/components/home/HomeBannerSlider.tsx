@@ -76,6 +76,9 @@ function BannerImage({
       height={BANNER_HEIGHT}
       sizes={BANNER_SIZES}
       priority={priority}
+      // Fixed shape: artwork of another size, a slow or a broken image must not
+      // change the height of the banner and push the page around.
+      style={{ aspectRatio: `${BANNER_WIDTH} / ${BANNER_HEIGHT}` }}
       className="h-auto w-full rounded-2xl object-cover"
     />
   );

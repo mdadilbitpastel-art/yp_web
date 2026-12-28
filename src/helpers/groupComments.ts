@@ -18,7 +18,9 @@
  *   3. One level deep only — a reply-to-reply is flattened up to the top-level
  *      ancestor (LinkedIn style).
  *   4. If a reply's parent isn't in the current list, keep it as its own
- *      top-level item so it's never lost (orphan fallback).
+ *      top-level item so it's never lost (orphan fallback). While older pages
+ *      are still to come (`hasMore`), it is left out instead: the list is newest
+ *      first, so its comment is on one of them and the reply shows up with it.
  *   5. Replies under each parent are sorted OLDEST-FIRST.
  *
  * IDs are base64-like strings (may contain "=" / "=="), so they are always
@@ -80,32 +82,38 @@ export const isAdminReply = (c: RawComment): boolean => {
 
 /**
  * Walk up the parent chain to the top-level ancestor's id (rule #3).
- * Returns the comment's own id when it is top-level or an orphan (rule #4).
+ * Returns the comment's own id when it is top-level or an orphan (rule #4);
+ * `isOrphan` says that part of the chain is not loaded.
  */
 const resolveRootId = (
   c: RawComment,
   byId: Map<string, RawComment>,
-): string => {
+): { rootId: string; isOrphan: boolean } => {
   let current = c;
   const seen = new Set<string>([commentId(current)]);
   // Guard against cycles and missing links.
   while (parentIdOf(current) !== "") {
     const parent = byId.get(parentIdOf(current));
-    if (!parent) break; // parent not in current list → orphan / best-effort root
+    // Parent not in current list → orphan / best-effort root.
+    if (!parent) return { rootId: commentId(current), isOrphan: true };
     const pid = commentId(parent);
     if (seen.has(pid)) break; // cycle
     seen.add(pid);
     current = parent;
   }
-  return commentId(current);
+  return { rootId: commentId(current), isOrphan: false };
 };
 
 /**
  * Group a flat comment list into top-level comments each carrying their
  * (admin) replies. Top-level ordering follows first appearance in the input,
  * so it inherits whatever order the API returned (recent-first, etc.).
+ * `hasMore`: older pages are not loaded yet (see rule #4).
  */
-export function groupComments(comments: RawComment[]): GroupedComment[] {
+export function groupComments(
+  comments: RawComment[],
+  { hasMore = false }: { hasMore?: boolean } = {},
+): GroupedComment[] {
   if (!Array.isArray(comments) || comments.length === 0) return [];
 
   const byId = new Map<string, RawComment>();
@@ -120,7 +128,8 @@ export function groupComments(comments: RawComment[]): GroupedComment[] {
 
   // Pass 1: establish roots (top-level comments + orphan replies) in order.
   for (const c of comments) {
-    const rootId = resolveRootId(c, byId);
+    const { rootId, isOrphan } = resolveRootId(c, byId);
+    if (isOrphan && hasMore) continue;
     const isRoot = rootId === commentId(c) || rootId === "";
     if (isRoot) {
       const key = commentId(c) || `__idx_${order.length}`;
@@ -135,7 +144,7 @@ export function groupComments(comments: RawComment[]): GroupedComment[] {
 
   // Pass 2: attach replies to their resolved root (orphans handled as roots above).
   for (const reply of pendingReplies) {
-    const rootId = resolveRootId(reply, byId);
+    const { rootId } = resolveRootId(reply, byId);
     const group = groups.get(rootId);
     if (group) {
       group.replies.push(reply);

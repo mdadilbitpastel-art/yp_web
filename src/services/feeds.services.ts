@@ -84,7 +84,7 @@ export const addComment = async (payload: {
   const res = await addCommentAction(payload)
   if (res.status !== 'OK') {
     if (res.code === 'UNAUTHENTICATED') throw new UnauthenticatedError(res.message)
-    throw new Error(res.message || 'Failed to add comment')
+    throw new Error(res.message || 'Failed to send comment')
   }
   return res
 }

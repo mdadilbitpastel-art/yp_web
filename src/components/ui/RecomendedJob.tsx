@@ -9,6 +9,7 @@ import RecommendedInfoTooltip from '../commonUI/RecommendedInfoTooltip'
 import { useTheme } from '@/context/ThemeContext'
 
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 import {
   useInfiniteQuery,
   useQuery,
@@ -26,12 +27,12 @@ import LogOutModal from '../commonUI/LogOutModal'
 import { useApplyGate } from '@/app/hooks/useApplyGate'
 import { useAuthGate } from '@/app/hooks/useAuthGate'
 import { isUnauthenticatedError } from '@/lib/authError'
-function RecommendedJobSkeleton () {
+function RecommendedJobSkeleton ({ isLight }: { isLight: boolean }) {
   const skeletonBar = (width: string, height: number) => ({
     width,
     height,
     borderRadius: 6,
-    background: 'rgba(255,255,255,0.08)',
+    background: isLight ? 'rgba(4,15,31,0.08)' : 'rgba(255,255,255,0.08)',
     animation: 'recJobPulse 1.5s ease-in-out infinite',
   })
   return (
@@ -549,7 +550,7 @@ export default function RecomendedJob ({
         }
       )
 
-      toast.error(`Failed to apply for job: ${error.message}`)
+      showRequestError(error, `Failed to apply for job: ${error.message}`)
     }
   })
   const {
@@ -718,7 +719,7 @@ export default function RecomendedJob ({
           </div>
         ) : isLoading ? (
           <div style={{ marginTop: 15 }}>
-            {[1, 2, 3].map(i => <RecommendedJobSkeleton key={i} />)}
+            {[1, 2, 3].map(i => <RecommendedJobSkeleton key={i} isLight={isLight} />)}
           </div>
         ) : filteredTopPicksJobs?.length === 0 ? (
           <p
