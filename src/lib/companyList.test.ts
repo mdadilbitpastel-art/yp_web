@@ -2,13 +2,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 
-vi.mock("@/services/company.services", () => ({ fetchCompaniesList: vi.fn() }));
-import { fetchCompaniesList } from "@/services/company.services";
+vi.mock("@/services/company.services", () => ({
+  fetchCompaniesList: vi.fn(),
+  fetchFollowings: vi.fn(),
+}));
+import { fetchCompaniesList, fetchFollowings } from "@/services/company.services";
 import {
+  applyConfirmedFollow,
   companySummary,
+  fetchAllFollowings,
   fetchCompaniesPage as fetchPage,
+  hasIndustryInfo,
+  isInIndustries,
   refreshAfterFollow,
+  searchFollowings,
   setCachedFollowStatus,
+  sortFollowings,
   uniqueCompanies,
 } from "./companyList";
 
@@ -172,4 +181,98 @@ it.each([
   [null, ""],
 ])("companySummary(%j)", (html, text) => {
   expect(companySummary(html)).toBe(text);
+});
+
+describe("fetchAllFollowings", () => {
+  const followings = vi.mocked(fetchFollowings);
+  const serve = (count: number, cap: number, total: number | undefined = count) =>
+    followings.mockReset().mockImplementation(async ({ page = 1, limit = 10 }) => {
+      const size = Math.min(limit, cap);
+      const ids = Array.from({ length: count }, (_, i) => ({ id: `c${i}` }));
+      return { result: ids.slice((page - 1) * size, page * size), total_count: total };
+    });
+
+  it.each([
+    [0, 1000, 1],
+    [8, 1000, 1],
+    [250, 1000, 3],
+    [250, 50, 5],
+  ])("loads all %i (backend caps limit at %i) in %i requests", async (count, cap, requests) => {
+    serve(count, cap);
+    const { result, total_count } = await fetchAllFollowings();
+    expect([result.length, total_count]).toEqual([count, count]);
+    expect(followings).toHaveBeenCalledTimes(requests);
+  });
+
+  it("a missing or wrong total neither cuts the list nor loops", async () => {
+    serve(120, 1000, undefined);
+    followings.mockImplementationOnce(async () => ({ result: [{ id: "c0" }, { id: "c0" }] }));
+    expect((await fetchAllFollowings()).result.map((r) => r.id)).toContain("c119");
+    followings.mockReset().mockResolvedValue({ result: [{ id: "a" }], total_count: 9 });
+    expect((await fetchAllFollowings()).result).toEqual([{ id: "a" }]);
+    expect(followings).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops when cancelled", async () => {
+    serve(250, 1000);
+    const stop = new AbortController();
+    const load = fetchAllFollowings(stop.signal);
+    stop.abort();
+    await expect(load).rejects.toThrow();
+    expect(followings).toHaveBeenCalledTimes(1);
+  });
+});
+
+it.each([
+  [{ industry_id: 2 }, true],
+  [{ industry_id: 22 }, false],
+  [{ industry_id: "1, 2" }, true],
+  [{ industry: "", industry_name: "media,  Arts" }, true],
+  [{ industry_name: "Food, Media, Arts" }, true],
+  [{ industry: "Media" }, false],
+  [{ industry: { id: 2, name: "x" } }, true],
+  [{ industries: [{ name: "Food" }, { name: "Media, Arts" }] }, true],
+  [{ job_sector: 2 }, false],
+  [{ job_sector: "Media, Arts" }, true],
+  [{ industry_id: null }, false],
+  [{}, false],
+])("isInIndustries(%j) is %s", (fields, expected) => {
+  expect(isInIndustries({ id: "a", ...fields }, ["2"], ["Media, Arts"])).toBe(expected);
+});
+
+it("hasIndustryInfo: a company without an industry is still an answer", () => {
+  expect(hasIndustryInfo([{ id: "a" }, { id: "b", industry_id: null }])).toBe(true);
+  expect(hasIndustryInfo([{ id: "a" }])).toBe(false);
+});
+
+it("searchFollowings and sortFollowings leave the cached list alone", () => {
+  const rows = [
+    { id: "1", name: "beta", created_at: "2026-01-01" },
+    { id: "2", name: " Alpha", created_at: "2026-02-01" },
+    { id: "3", name: null, created_at: "nonsense" },
+  ];
+  const ids = (sort: string) => sortFollowings(rows, sort).map((r) => r.id).join("");
+  expect([ids("a_to_z"), ids("z_to_a"), ids("recently_added")]).toEqual(["321", "123", "213"]);
+  expect(rows.map((r) => r.id).join("")).toBe("123");
+  expect(searchFollowings(rows, " ALPHA ")).toEqual([rows[1]]);
+  expect(searchFollowings(rows, "  ")).toBe(rows);
+});
+
+it("applyConfirmedFollow: an unfollowed company leaves the tab and the count at once", () => {
+  const row = (id: string) => ({ id, follow_status: true });
+  client.setQueryData(["companies-list", "by-name", "", []], [row("a")]);
+  client.setQueryData(["followings-all"], { result: [row("a"), row("b")], total_count: 2 });
+  client.setQueryData(["followings-count"], { result: [], total_count: 2 });
+  applyConfirmedFollow(client, { companyId: "a", wasFollowing: true });
+  expect(client.getQueryData(["followings-all"])).toEqual({ result: [row("b")], total_count: 1 });
+  expect(client.getQueryData(["followings-count"])).toMatchObject({ total_count: 1 });
+  expect(client.getQueryData(["companies-list", "by-name", "", []])).toEqual([
+    { id: "a", follow_status: false },
+  ]);
+  applyConfirmedFollow(client, { companyId: "c", wasFollowing: false });
+  expect(client.getQueryData(["followings-count"])).toMatchObject({ total_count: 2 });
+  // Nothing loaded yet: nothing invented.
+  const empty = new QueryClient();
+  applyConfirmedFollow(empty, { companyId: "a", wasFollowing: true });
+  expect(empty.getQueryData(["followings-count"])).toBeUndefined();
 });

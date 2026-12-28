@@ -23,10 +23,21 @@ import { followCompany, fetchFollowings } from '@/services/company.services'
 import {
   COMPANIES_LIST_KEY,
   COMPANIES_PAGE_SIZE,
+  FOLLOWINGS_COUNT_KEY,
+  FOLLOWINGS_KEY,
+  FOLLOW_MUTATION_KEY,
+  type FollowVariables,
+  allMatchesQuery,
+  applyConfirmedFollow,
   companySummary,
+  fetchAllFollowings,
   fetchCompaniesPage,
+  hasIndustryInfo,
+  isInIndustries,
   refreshAfterFollow,
+  searchFollowings,
   setCachedFollowStatus,
+  sortFollowings,
   uniqueCompanies,
 } from '@/lib/companyList'
 import { useAuthGate } from '@/app/hooks/useAuthGate'
@@ -66,9 +77,6 @@ const minSearch = (text: string) => {
   const term = text.trim()
   return term.length >= 2 ? term : ''
 }
-
-const FOLLOW_MUTATION_KEY = ['follow-company']
-type FollowVariables = { companyId: string; wasFollowing: boolean }
 
 const CompaniesList = () => {
   const router = useRouter()
@@ -320,7 +328,12 @@ const CompaniesList = () => {
     [router, saveBeforeNavigate]
   )
 
-  const { data: hasSession } = useHasSession()
+  const {
+    data: hasSession,
+    isError: sessionCheckFailed,
+    isPaused: sessionCheckPaused,
+    refetch: checkSession,
+  } = useHasSession()
 
   /* ---------------- FOLLOWINGS QUERY (fetch all, filter client-side) ---------------- */
   // Personalized (the user's followed companies) — only fetch when logged in so
@@ -328,11 +341,12 @@ const CompaniesList = () => {
   const {
     data: followingsRawData,
     isLoading: followingsLoading,
+    isFetching: followingsFetching,
     isError: followingsRequestFailed,
     isPaused: followingsPaused,
   } = useQuery({
-    queryKey: ['followings-all'],
-    queryFn: () => fetchFollowings({ page: 1, limit: 10000 }),
+    queryKey: FOLLOWINGS_KEY,
+    queryFn: ({ signal }) => fetchAllFollowings(signal),
     // Load when on the Following tab OR when a Following filter is active — the
     // latter lets the badge show the filtered count on a fresh mount / from the
     // All tab without the user having to open Following first. With no filter it
@@ -343,12 +357,38 @@ const CompaniesList = () => {
     staleTime: 1000 * 60 * 5,
   })
 
+  const followedCompanies = followingsRawData?.result
+
+  // Normally each followed company says which industry it is in. When the answer
+  // has no such field at all, ask the public list who is in the chosen ones.
+  const followingIndustries = followingFilters.selectedIndustries
+  const needsIndustryLookup =
+    followingIndustries.length > 0 &&
+    Boolean(followedCompanies?.length) &&
+    !hasIndustryInfo(followedCompanies ?? [])
+  const industryLookup = useQuery({
+    ...allMatchesQuery('', followingIndustries),
+    enabled: needsIndustryLookup,
+  })
+  // An answer of null is no failure: too many companies are in those industries.
+  const industryLookupReady =
+    !needsIndustryLookup || industryLookup.data !== undefined
+  const industryNotApplied = needsIndustryLookup && industryLookup.data === null
+
+  // Until the session check has answered, nobody knows whether this visitor
+  // follows companies: never say "Not following any companies yet" then.
+  const sessionUnknown = hasSession === undefined
   const followingsFailed =
-    !followingsRawData && (followingsRequestFailed || followingsPaused)
+    (sessionUnknown && Boolean(sessionCheckFailed || sessionCheckPaused)) ||
+    (!followingsRawData && (followingsRequestFailed || followingsPaused)) ||
+    (!industryLookupReady && !industryLookup.isLoading)
+  const followingTabLoading =
+    !followingsFailed &&
+    (sessionUnknown || followingsLoading || !industryLookupReady)
 
   /* ---------------- FOLLOWINGS COUNT (sidebar; logged-in only) ---------------- */
   const { data: followingsCountData, isLoading: followingsCountLoading } = useQuery({
-    queryKey: ['followings-count'],
+    queryKey: FOLLOWINGS_COUNT_KEY,
     queryFn: () => fetchFollowings({ page: 1, limit: 1 }),
     enabled: hasSession === true,
     staleTime: 0,
@@ -356,103 +396,39 @@ const CompaniesList = () => {
   })
 
   /* ---------------- CLIENT-SIDE SEARCH & FILTER FOR FOLLOWINGS ---------------- */
+  // Uses the *following*-tab filter slice explicitly, so it doesn't recompute
+  // when the All-tab filters change.
+  const industryLookupRows = industryLookup.data
   const followingCompanies = useMemo(() => {
-    const raw = followingsRawData?.result || []
-    if (!Array.isArray(raw) || raw.length === 0) return raw
+    let rows = searchFollowings(followedCompanies ?? [], followingDebouncedSearch)
 
-    // Use the *following*-tab filter slice explicitly so this memo doesn't
-    // recompute (and reset scroll, etc.) when the All-tab filters change.
-    const followingSearch = followingDebouncedSearch
-    const followingSelectedIndustries = followingFilters.selectedIndustries
-    const followingSortBy = followingFilters.sortBy
-
-    let filtered = [...raw]
-
-    // Search filter
-    if (followingSearch && followingSearch.trim() !== '') {
-      const search = followingSearch.toLowerCase().trim()
-      filtered = filtered.filter((company: any) => {
-        const name = (company.name || '').toLowerCase()
-        const address = (company.address || '').toLowerCase()
-        const description = (company.description || '').toLowerCase()
-        return (
-          name.includes(search) ||
-          address.includes(search) ||
-          description.includes(search)
-        )
-      })
-    }
-
-    // Industry filter — selectedIndustries holds stringified ids from the
-    // filter list. The followings API returns company entries whose industry
-    // field may be a name string, an id, an object, an array of any of the
-    // above, or a comma-separated string. Match against both ids and names
-    // so the filter works regardless of the actual shape.
-    if (followingSelectedIndustries.length > 0) {
-      const idSet = new Set(followingSelectedIndustries.map(String))
-      const industryList: any[] = Array.isArray(filterListData?.data?.industry)
-        ? filterListData.data.industry
-        : []
-      const nameSet = new Set(
-        industryList
-          .filter((i: any) => idSet.has(String(i?.id ?? i)))
-          .map((i: any) => String(i?.name ?? i).toLowerCase().trim())
-      )
-
-      const matches = (val: any): boolean => {
-        if (val == null) return false
-        if (Array.isArray(val)) return val.some(matches)
-        if (typeof val === 'object') {
-          return (
-            (val.id != null && idSet.has(String(val.id))) ||
-            (val.name != null &&
-              nameSet.has(String(val.name).toLowerCase().trim()))
-          )
+    if (followingIndustries.length > 0) {
+      if (needsIndustryLookup) {
+        // null = too many to look up: the list stays whole, and a note says so.
+        if (industryLookupRows !== null) {
+          const ids = new Set(industryLookupRows?.map(company => company.id))
+          rows = rows.filter(company => ids.has(company.id))
         }
-        const s = String(val).trim()
-        if (!s) return false
-        // Comma-separated lists
-        if (s.includes(',')) {
-          return s.split(',').some((part) => matches(part))
-        }
-        return idSet.has(s) || nameSet.has(s.toLowerCase())
+      } else {
+        const industryList: any[] = Array.isArray(filterListData?.data?.industry)
+          ? filterListData.data.industry
+          : []
+        const names = industryList
+          .filter(industry => followingIndustries.includes(String(industry?.id ?? industry)))
+          .map(industry => String(industry?.name ?? industry))
+        rows = rows.filter(company => isInIndustries(company, followingIndustries, names))
       }
-
-      filtered = filtered.filter((company: any) =>
-        matches(
-          company.industry ??
-            company.industries ??
-            company.industry_id ??
-            company.job_sector ??
-            company.industry_name
-        )
-      )
     }
 
-    // Client-side sort
-    if (followingSortBy === 'a_to_z') {
-      filtered.sort((a: any, b: any) =>
-        (a.name || '').localeCompare(b.name || ''),
-      )
-    } else if (followingSortBy === 'z_to_a') {
-      filtered.sort((a: any, b: any) =>
-        (b.name || '').localeCompare(a.name || ''),
-      )
-    } else if (followingSortBy === 'recently_added') {
-      filtered.sort((a: any, b: any) => {
-        const ad = new Date(a.created_at || 0).getTime()
-        const bd = new Date(b.created_at || 0).getTime()
-        return bd - ad
-      })
-    }
-
-    return filtered
+    return sortFollowings(rows, followingFilters.sortBy)
   }, [
-    followingsRawData,
+    followedCompanies,
     followingDebouncedSearch,
-    followingFilters.selectedIndustries,
+    followingIndustries,
     followingFilters.sortBy,
     filterListData,
+    needsIndustryLookup,
+    industryLookupRows,
   ])
 
   // Follow / Unfollow Mutation (Single API)
@@ -474,18 +450,14 @@ const CompaniesList = () => {
     },
     onMutate: async ({ companyId, wasFollowing }) => {
       await queryClient.cancelQueries({ queryKey: COMPANIES_LIST_KEY })
-      await queryClient.cancelQueries({ queryKey: ['followings-all'] })
+      await queryClient.cancelQueries({ queryKey: FOLLOWINGS_KEY })
       setCachedFollowStatus(queryClient, companyId, !wasFollowing)
     },
 
-    onSuccess: (_data, { wasFollowing }) => {
-      // Only update the Following count after the API confirms success.
-      queryClient.setQueryData(['followings-count'], (old: any) => {
-        if (!old) return old
-        const delta = wasFollowing ? -1 : 1
-        const current = Number(old.total_count ?? 0)
-        return { ...old, total_count: Math.max(0, current + delta) }
-      })
+    onSuccess: (_data, follow) => {
+      const { wasFollowing } = follow
+      // The Following count changes only after the API confirms success.
+      applyConfirmedFollow(queryClient, follow)
 
       toast.success(
         wasFollowing
@@ -505,8 +477,8 @@ const CompaniesList = () => {
       if (queryClient.isMutating({ mutationKey: FOLLOW_MUTATION_KEY }) > 1) return
       refreshAfterFollow(queryClient, anyFollowFailed.current)
       anyFollowFailed.current = false
-      queryClient.invalidateQueries({ queryKey: ['followings-all'] })
-      queryClient.invalidateQueries({ queryKey: ['followings-count'] })
+      queryClient.invalidateQueries({ queryKey: FOLLOWINGS_KEY })
+      queryClient.invalidateQueries({ queryKey: FOLLOWINGS_COUNT_KEY })
     }
   })
 
@@ -601,7 +573,11 @@ const CompaniesList = () => {
     setIsFilterOpen(tabHasFilter(tab))
 
     if (tab === 'following') {
-      queryClient.invalidateQueries({ queryKey: ['followings-all'] })
+      // Follows can change in another window or in the mobile app.
+      queryClient.invalidateQueries({ queryKey: FOLLOWINGS_KEY })
+      queryClient.invalidateQueries({ queryKey: FOLLOWINGS_COUNT_KEY })
+      if (sessionUnknown) void checkSession()
+      if (industryLookup.isError) void industryLookup.refetch()
     }
   }
 
@@ -621,12 +597,14 @@ const CompaniesList = () => {
   // active filter, or before that data has ever loaded (a fresh mount straight
   // onto the All tab), fall back to the always-on server total — so the badge
   // shows the real number, never 0, and still updates after follow/unfollow.
+  // On the Following tab itself the badge counts the cards, except while the
+  // list is loading again: a follow made on All is in the total before that.
   const followingCount =
-    followingHasActiveFilter && Array.isArray(followingsRawData?.result)
+    followingHasActiveFilter && followedCompanies && industryLookupReady
       ? followingCompanies.length
-      : followingsCountData?.total_count
-        ?? followingsRawData?.total_count
-        ?? (followingsRawData?.result?.length || 0)
+      : activeTab === 'following' && followedCompanies && !followingsFetching
+        ? followedCompanies.length
+        : followingsCountData?.total_count ?? followedCompanies?.length ?? 0
 
   const companiesToRender = activeTab === 'following' ? followingCompanies : companies
 
@@ -661,7 +639,7 @@ const CompaniesList = () => {
                             ? activeTab === 'all'
                               ? { fontWeight: 600, color: '#040F1F' }
                               : { color: '#888888' }
-                            : undefined
+                            : activeTab === 'all' ? { fontWeight: 600 } : undefined
                         }
                       >
                         All
@@ -676,7 +654,7 @@ const CompaniesList = () => {
                             ? activeTab === 'following'
                               ? { fontWeight: 600, color: '#040F1F' }
                               : { color: '#888888' }
-                            : undefined
+                            : activeTab === 'following' ? { fontWeight: 600 } : undefined
                         }
                       >
                         Following ({followingCount})
@@ -832,18 +810,20 @@ const CompaniesList = () => {
                   </div>
                 </div>
 
-                {sortNotApplied && (
+                {(sortNotApplied || (activeTab === 'following' && industryNotApplied)) && (
                   <p
                     role='status'
                     className='mb-2 text-sm'
                     style={{ color: isLight ? '#555' : '#A0AEC0' }}
                   >
-                    Too many companies to sort by name. Search or filter to narrow the list.
+                    {sortNotApplied
+                      ? 'Too many companies to sort by name. Search or filter to narrow the list.'
+                      : 'Too many companies to filter by industry. Choose fewer industries.'}
                   </p>
                 )}
 
                 <div className={styles.jobListing_job_list} ref={setScrollContainer}>
-                  {(activeTab === 'all' ? companiesLoading : followingsLoading) ? (
+                  {(activeTab === 'all' ? companiesLoading : followingTabLoading) ? (
                     <>
                       <JobCardSkeleton />
                       <JobCardSkeleton />
@@ -876,7 +856,12 @@ const CompaniesList = () => {
                       )}
                     </div>
                   ) : (
-                    companiesToRender.map((company: any) => (
+                    companiesToRender.map((company: any) => {
+                      // Everything on the Following tab is followed, whatever the
+                      // row says: "Follow" there would unfollow (it is a toggle).
+                      const isFollowed =
+                        activeTab === 'following' || Boolean(company.follow_status)
+                      return (
                       <div
                         key={company.id}
                         className={`${styles.jobListing_job_item} card-hover cursor-pointer`}
@@ -974,25 +959,26 @@ const CompaniesList = () => {
                               handleFollowToggle(
                                 e,
                                 company.id,
-                                company.follow_status
+                                isFollowed
                               )
                             }
                             disabled={Boolean(pendingFollow(company.id))}
                             className={isLight
-                              ? company.follow_status ? 'light-applied-btn' : 'light-apply-btn'
-                              : `${mainstyles.jobDetails_job_item_btns} ${company.follow_status ? 'apply-btn' : 'btn-gradient'}`}
+                              ? isFollowed ? 'light-applied-btn' : 'light-apply-btn'
+                              : `${mainstyles.jobDetails_job_item_btns} ${isFollowed ? 'apply-btn' : 'btn-gradient'}`}
                           >
                             {pendingFollow(company.id)
                               ? pendingFollow(company.id)?.wasFollowing
                                 ? 'Unfollowing...'
                                 : 'Following...'
-                              : company.follow_status
+                              : isFollowed
                               ? 'Following'
                               : 'Follow'}
                           </button>
                         </div>
                       </div>
-                    ))
+                      )
+                    })
                   )}
 
                   {activeTab === 'all' && hasNextPage && (

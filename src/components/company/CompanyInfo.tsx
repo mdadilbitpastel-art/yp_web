@@ -4,11 +4,20 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import DefaultJobs from "../../../public/images/company-logo-default.svg";
 import { followCompany } from "@/services/company.services";
+import {
+  COMPANIES_LIST_KEY,
+  FOLLOWINGS_COUNT_KEY,
+  FOLLOWINGS_KEY,
+  FOLLOW_MUTATION_KEY,
+  type FollowVariables,
+  applyConfirmedFollow,
+} from "@/lib/companyList";
 import { useAuthGate } from "@/app/hooks/useAuthGate";
 import { useCompanyEvents } from "@/app/hooks/useCompanyEvents";
 import { isUnauthenticatedError } from "@/lib/authError";
 import { fetchCompanyJobs } from "@/services/jobs.services";
 import { toast } from "react-toastify";
+import { showRequestError } from "@/lib/offlineToast";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ensureValidToken } from "@/lib/tokenManager";
 import LogOutModal from "../commonUI/LogOutModal";
@@ -63,16 +72,12 @@ const CompanyInfo = ({ companyDetails }: Props) => {
 
   // Follow/Unfollow mutation with optimistic updates
   const followMutation = useMutation({
-    // mutationFn: () => followCompany({
-    //   company_id: companyDetails?.id
-    // }),
-    mutationFn: async () => {
+    mutationKey: FOLLOW_MUTATION_KEY,
+    mutationFn: async ({ companyId }: FollowVariables) => {
       await ensureValidToken();
-      return followCompany({
-        company_id: companyDetails?.id,
-      });
+      return followCompany({ company_id: companyId });
     },
-    onMutate: async () => {
+    onMutate: async ({ wasFollowing }) => {
       // Cancel outgoing refetches
       await queryClient.cancelQueries({
         queryKey: ["company-details", companyDetails?.id],
@@ -84,9 +89,6 @@ const CompanyInfo = ({ companyDetails }: Props) => {
         companyDetails?.id,
       ]);
 
-      // Get current follow status BEFORE toggling
-      const currentFollowStatus = companyDetails?.follow_status;
-
       // Optimistically update the cache
       queryClient.setQueryData(
         ["company-details", companyDetails?.id],
@@ -97,17 +99,19 @@ const CompanyInfo = ({ companyDetails }: Props) => {
             ...old,
             data: {
               ...old.data,
-              follow_status: !currentFollowStatus,
+              follow_status: !wasFollowing,
             },
           };
         },
       );
 
-      return { previousData, currentFollowStatus };
+      return { previousData };
     },
-    onSuccess: (data, variables, context) => {
-      // Use the captured follow status from onMutate
-      const wasFollowing = context?.currentFollowStatus;
+    onSuccess: (_data, follow) => {
+      const { wasFollowing } = follow;
+      // Going back shows the lists of the company page at once: without this an
+      // unfollowed company stayed there until they had loaded again.
+      applyConfirmedFollow(queryClient, follow);
       toast.success(
         wasFollowing
           ? "Successfully unfollowed company"
@@ -116,7 +120,7 @@ const CompanyInfo = ({ companyDetails }: Props) => {
     },
     onError: (err, variables, context) => {
       if (isUnauthenticatedError(err)) openGate("follow this company");
-      else toast.error("Failed to update follow status");
+      else showRequestError(err, "Failed to update follow status");
       // Rollback on error
       if (context?.previousData) {
         queryClient.setQueryData(
@@ -131,14 +135,27 @@ const CompanyInfo = ({ companyDetails }: Props) => {
       queryClient.invalidateQueries({
         queryKey: ["company-details", companyDetails?.id],
       });
-      queryClient.invalidateQueries({ queryKey: ["companies-list"] });
-      queryClient.invalidateQueries({ queryKey: ["followings-all"] });
-      queryClient.invalidateQueries({ queryKey: ["followings-count"] });
+      queryClient.invalidateQueries({ queryKey: COMPANIES_LIST_KEY });
+      queryClient.invalidateQueries({ queryKey: FOLLOWINGS_KEY });
+      queryClient.invalidateQueries({ queryKey: FOLLOWINGS_COUNT_KEY });
     },
   });
 
   const isFollowing = companyDetails?.follow_status;
   const { ensureAuthed, openGate, gateModal: authGateModal } = useAuthGate();
+
+  // The endpoint is a toggle: a second click (the pop-up stays clickable while it
+  // fades out) would undo the first.
+  const toggleFollow = (wasFollowing: boolean) => {
+    const companyId = companyDetails?.id;
+    const alreadySent = queryClient.isMutating({
+      mutationKey: FOLLOW_MUTATION_KEY,
+      predicate: (mutation) =>
+        (mutation.state.variables as FollowVariables | undefined)?.companyId ===
+        companyId,
+    });
+    if (alreadySent === 0) followMutation.mutate({ companyId, wasFollowing });
+  };
 
   // Button Click Handler
   const handleFollowCompany = () => {
@@ -148,13 +165,14 @@ const CompanyInfo = ({ companyDetails }: Props) => {
         setShowUnfollowModal(true);
       } else {
         setPendingAction("follow");
-        followMutation.mutate();
+        toggleFollow(false);
       }
     });
   };
 
   const confirmUnfollow = () => {
-    followMutation.mutate();
+    // Also when a fast second click lands after the answer: never follow again.
+    if (isFollowing) toggleFollow(true);
     setShowUnfollowModal(false);
   };
 

@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   openGate: vi.fn(),
   push: vi.fn(),
   gated: false,
+  session: { data: true } as Record<string, unknown>,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: m.push }) }));
 vi.mock("next/link", () => ({
@@ -24,7 +25,7 @@ vi.mock("@/context/ThemeContext", () => ({ useTheme: () => ({ resolvedTheme: "da
 vi.mock("../commonUI/ProfileCardsmall", () => ({ default: () => null }));
 vi.mock("@/lib/tokenManager", () => ({ ensureValidToken: vi.fn() }));
 vi.mock("@/app/hooks/useUserProfile", () => ({ useUserProfile: () => ({}) }));
-vi.mock("@/app/hooks/useHasSession", () => ({ useHasSession: () => ({ data: true }) }));
+vi.mock("@/app/hooks/useHasSession", () => ({ useHasSession: () => m.session }));
 vi.mock("@/app/hooks/useAuthGate", () => ({
   useAuthGate: () => ({
     ensureAuthed: (_: string, go: () => void) => (m.gated ? m.openGate() : go()),
@@ -82,6 +83,7 @@ beforeEach(() => {
   sessionStorage.clear();
   following.clear();
   m.gated = false;
+  m.session = { data: true };
   reachEnd = [];
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("IntersectionObserver", class {
@@ -317,5 +319,163 @@ describe("Company page, All tab", { timeout: 20_000 }, () => {
     const { followCompanyAction } = await import("@/app/actions/companies");
     await followCompanyAction({ company_id: "c0" });
     expect(post).toHaveBeenCalledWith(expect.any(String), { company_id: "c0" }, { auth: "strict", retries: 0 });
+  });
+});
+
+describe("Company page, Following tab", { timeout: 20_000 }, () => {
+  type Row = { id: string; name: string } & Record<string, unknown>;
+  const ROWS: Row[] = [
+    { id: "f1", name: "Beta Foods", address: "Leeds", created_at: "2026-01-01", industry_id: 1,
+      description: "<p><strong>Fresh</strong>&nbsp;bread</p>" },
+    { id: "f2", name: "acme Media", created_at: "2026-03-01", industry_id: 2, follow_status: false },
+    { id: "f3", name: "Cedar Law", created_at: "2026-02-01", industry_id: 3, follow_status: true },
+  ];
+  let rows: Row[];
+  beforeEach(() => {
+    rows = ROWS;
+    m.followings.mockImplementation(async ({ page, limit }: Payload) => ({
+      result: rows.slice((page - 1) * limit, page * limit),
+      total_count: rows.length,
+    }));
+  });
+  const badge = () => screen.getByRole("button", { name: /^Following \(/ }).textContent;
+  const openTab = async () => {
+    show();
+    await screen.findByText("Company 25");
+    fireEvent.click(await screen.findByRole("button", { name: /^Following \(/ }));
+  };
+  const chooseIndustries = (...names: string[]) => {
+    togglePanel();
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    names.forEach((n) => fireEvent.click(screen.getByRole("option", { name: n })));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  };
+
+  it("shows every company at once, newest first, all as Following; the button does nothing", async () => {
+    await openTab();
+    await waitFor(() => expect(cards()).toEqual(["acme Media", "Cedar Law", "Beta Foods"]));
+    await waitFor(() => expect(badge()).toBe("Following (3)"));
+    // The answer says nothing, or "not followed", for two of them.
+    for (const { name } of ROWS) expect(button(name).textContent).toBe("Following");
+    fireEvent.click(button("acme Media"));
+    expect(m.follow).not.toHaveBeenCalled();
+    expect(m.push).not.toHaveBeenCalled();
+  });
+
+  it("switching to the tab reads the list AND the count again", async () => {
+    await openTab();
+    await waitFor(() => expect(badge()).toBe("Following (3)"));
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    await screen.findByText("Company 25");
+    rows = [...ROWS, { id: "f4", name: "Followed elsewhere" }];
+    fireEvent.click(screen.getByRole("button", { name: /^Following \(/ }));
+    expect(await screen.findByText("Followed elsewhere")).toBeTruthy();
+    expect(badge()).toBe("Following (4)");
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    await waitFor(() => expect(badge()).toBe("Following (4)"));
+  });
+
+  it("searches name, address and visible description, not the HTML", async () => {
+    await openTab();
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    search("  ACME ");
+    await waitFor(() => expect(cards()).toEqual(["acme Media"]));
+    expect(badge()).toBe("Following (1)");
+    for (const text of ["leeds", "fresh bread"]) {
+      search(text);
+      await waitFor(() => expect(cards()).toEqual(["Beta Foods"]));
+    }
+    for (const text of ["strong", "nbsp"]) {
+      search(text);
+      expect(await screen.findByText("No companies found")).toBeTruthy();
+      expect(badge()).toBe("Following (0)");
+      search("");
+      await waitFor(() => expect(cards()).toHaveLength(3));
+    }
+  });
+
+  it("filters by the industry of the followed company, without asking the server", async () => {
+    await openTab();
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    chooseIndustries("Food", "Media");
+    await waitFor(() => expect(cards()).toEqual(["acme Media", "Beta Foods"]));
+    expect(badge()).toBe("Following (2)");
+    expect(m.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("without industries in the answer, the public list says who is in one", async () => {
+    rows = ROWS.map(({ industry_id: _, ...row }) => row);
+    await openTab();
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    m.list.mockResolvedValue({ result: [{ id: "f3" }, { id: "other" }], total_count: 2 });
+    chooseIndustries("Law");
+    await waitFor(() => expect(cards()).toEqual(["Cedar Law"]));
+    expect(m.list.mock.lastCall![0]).toMatchObject({ industry_id: "3", search_text: "" });
+    expect(badge()).toBe("Following (1)");
+  });
+
+  it("too many companies in the industry to look up: the whole list and a note, no error", async () => {
+    rows = ROWS.map(({ industry_id: _, ...row }) => row);
+    await openTab();
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    m.list.mockImplementation(async (p: Payload) => ({ ...answer(p), total_count: 100_000 }));
+    chooseIndustries("Law");
+    expect((await screen.findByRole("status")).textContent).toMatch(/Too many companies to filter by industry/);
+    expect(screen.queryByText("Failed to load companies")).toBeNull();
+    expect(cards()).toHaveLength(3);
+    expect(badge()).toBe("Following (3)");
+    // The search still narrows the list, and the count follows it.
+    search("cedar");
+    await waitFor(() => expect(cards()).toEqual(["Cedar Law"]));
+    expect(badge()).toBe("Following (1)");
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    await screen.findByText("Company 25");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("a failed industry lookup is an error, and switching to the tab tries again", async () => {
+    rows = ROWS.map(({ industry_id: _, ...row }) => row);
+    await openTab();
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    m.list.mockRejectedValueOnce(new Error("boom"));
+    chooseIndustries("Law");
+    expect(await screen.findByText("Failed to load companies")).toBeTruthy();
+    m.list.mockResolvedValue({ result: [{ id: "f3" }], total_count: 1 });
+    fireEvent.click(screen.getByRole("button", { name: /^Following \(/ }));
+    await waitFor(() => expect(cards()).toEqual(["Cedar Law"]));
+  });
+
+  it("following nobody has its own message", async () => {
+    rows = [];
+    await openTab();
+    expect(await screen.findByText("Not following any companies yet")).toBeTruthy();
+    expect(badge()).toBe("Following (0)");
+  });
+
+  it("logged out: the same message, no request, no login prompt", async () => {
+    m.session = { data: false };
+    await openTab();
+    expect(await screen.findByText("Not following any companies yet")).toBeTruthy();
+    expect(m.followings).not.toHaveBeenCalled();
+    expect(m.openGate).not.toHaveBeenCalled();
+  });
+
+  it("a failed session check is a failure, not 'Not following any companies yet'", async () => {
+    const refetch = vi.fn();
+    m.session = { data: undefined, isError: true, refetch };
+    await openTab();
+    expect(await screen.findByText("Failed to load companies")).toBeTruthy();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("offline on first open: an error, and the list once online", async () => {
+    show();
+    await screen.findByText("Company 25");
+    const tab = await screen.findByRole("button", { name: /^Following \(/ });
+    act(() => onlineManager.setOnline(false));
+    fireEvent.click(tab);
+    expect(await screen.findByText("Failed to load companies")).toBeTruthy();
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(cards()).toHaveLength(3));
   });
 });
