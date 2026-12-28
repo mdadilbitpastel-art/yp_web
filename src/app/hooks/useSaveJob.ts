@@ -57,7 +57,11 @@ export function useSaveJob({ ensureAuthed, openGate, onSavedChange }: Options) {
         showRequestError(error, saved ? "Failed to save job" : "Failed to remove saved job");
       }
     },
-    onSettled: () => refreshSavedJobs(queryClient),
+    // A moment later: here this save still counts as running, so two that end
+    // together would each leave the reload to the other.
+    onSettled: () => {
+      setTimeout(() => refreshSavedJobs(queryClient), 0);
+    },
   });
 
   const savingJobIds = useMutationState({

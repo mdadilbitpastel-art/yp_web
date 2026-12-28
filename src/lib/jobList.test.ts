@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
-import { applyConfirmedSave, setCachedJobSaved, toSearchTerm, uniqueJobs } from "./jobList";
+import {
+  applyConfirmedSave,
+  EMPTY_JOB_FILTERS,
+  filterJobs,
+  type JobFilters,
+  setCachedJobSaved,
+  toSearchTerm,
+  uniqueJobs,
+} from "./jobList";
 
 const a = { id: "a", saved_jobs: "0" };
 const b = { id: "b", saved_jobs: "0" };
@@ -44,5 +52,42 @@ describe("jobList", () => {
     expect(qc.getQueryData(["saved-jobs"])).toEqual({
       pages: [{ result: [a], total_count: 11 }, { result: [], total_count: 11 }],
     });
+  });
+});
+
+describe("filterJobs", () => {
+  const jobs = [
+    { id: "1", title: "Audit Trainee", company_id: "7", company_name: "Acme", job_sector: "Finance", employment_type: "Full time", location: ["London", "Leeds"] },
+    { id: "2", title: "Designer", company_id: "masked", company_name: "Brightwave", job_sector: "Media", employment_type: "part_time", location: ["Paris"] },
+    { id: "3", title: "Paralegal", company_id: "9", company_name: "Acme", job_sector: "Law", employment_type: "FT", location: null },
+  ];
+  const options = {
+    company: [{ id: 7, name: "Acme" }, { id: 8, name: "Brightwave" }, { id: 9, name: "Acme" }],
+    employment_type: [{ name: "FT", label: "Full-time" }, { name: "part_time", label: "Part-time" }],
+  };
+  const ids = (search: string, picked: Partial<JobFilters> = {}, known: typeof options | undefined = options) =>
+    filterJobs(jobs, search, { ...EMPTY_JOB_FILTERS, ...picked }, known).map((job) => job.id);
+
+  it("searches title, company, sector and location, in any case, without outer spaces", () => {
+    expect([ids(" AUDIT "), ids("brightWAVE"), ids("law"), ids("leeds"), ids("nothing")])
+      .toEqual([["1"], ["2"], ["3"], ["1"], []]);
+    expect([ids("   "), ids("z")]).toEqual([["1", "2", "3"], ["1", "2", "3"]]);
+  });
+
+  it("employment type: the label or the backend's name, however it is written", () => {
+    expect(ids("", { employment_type: ["Full-time"] })).toEqual(["1", "3"]);
+    expect(ids("", { employment_type: ["Part-time"] })).toEqual(["2"]);
+    expect(filterJobs(jobs, "", { ...EMPTY_JOB_FILTERS, employment_type: ["Part-time"] })).toHaveLength(1);
+  });
+
+  it("company: by id; by name only when the filter list does not know the job's id", () => {
+    expect(ids("", { company_id: ["7"] })).toEqual(["1"]);
+    expect(ids("", { company_id: ["8"] })).toEqual(["2"]);
+  });
+
+  it("combines everything that is picked", () => {
+    expect(ids("", { job_location: ["Leeds", "Paris"] })).toEqual(["1", "2"]);
+    expect(ids("", { job_location: ["Leeds", "Paris"], jobsector: ["Media"] })).toEqual(["2"]);
+    expect(ids("audit", { jobsector: ["Media"] })).toEqual([]);
   });
 });

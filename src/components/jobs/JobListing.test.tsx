@@ -17,6 +17,7 @@ const m = vi.hoisted(() => {
     router: { push },
     gated: false,
     featured: vi.fn(),
+    checkSession: vi.fn(),
     session: true as boolean | undefined,
     cardRenders: vi.fn(),
   };
@@ -49,7 +50,7 @@ vi.mock("@/context/ThemeContext", () => ({ useTheme: () => ({ resolvedTheme: "da
 vi.mock("../commonUI/ProfileCardsmall", () => ({ default: () => null }));
 vi.mock("@/lib/tokenManager", () => ({ ensureValidToken: vi.fn() }));
 vi.mock("@/app/hooks/useUserProfile", () => ({ useUserProfile: () => ({}) }));
-vi.mock("@/app/hooks/useHasSession", () => ({ useHasSession: () => ({ data: m.session }) }));
+vi.mock("@/app/hooks/useHasSession", () => ({ useHasSession: () => ({ data: m.session, refetch: m.checkSession }) }));
 vi.mock("@/app/hooks/useApplyGate", () => ({ useApplyGate: () => ({ gateModal: null }) }));
 vi.mock("@/app/hooks/useAuthGate", () => {
   // The same functions on every render, as in the hook itself.
@@ -451,5 +452,238 @@ describe("Jobs page, All Jobs tab: save", { timeout: 20_000 }, () => {
     await waitFor(() => expect(m.openGate).toHaveBeenCalledTimes(2));
     expect(toast.error).not.toHaveBeenCalled();
     expect(bookmark("Design job 0").getAttribute("aria-label")).toBe("Save job");
+  });
+});
+
+describe("Jobs page, Saved tab", { timeout: 20_000 }, () => {
+  const TYPES = ["Full-Time", "full_time", "Part time"];
+  const LAST = 24;
+  /** Jobs 0..24 are saved; only job 24 is in Leeds. */
+  const saveAll = () => {
+    for (let i = 0; i < TOTAL; i++) onServer.add(`j${i}`);
+    m.saved.mockImplementation(async ({ page, limit }: Payload) => {
+      const all = Array.from({ length: TOTAL }, (_, i) => ({
+        ...row(i),
+        employment_type: TYPES[i % 3],
+        job_sector: i === LAST ? "Law" : "Media",
+        location: [i === LAST ? "Leeds" : "London"],
+      })).filter((job) => onServer.has(job.id));
+      return { result: all.slice((page - 1) * limit, page * limit), total_count: all.length };
+    });
+  };
+  const open = async (queryClient = client()) => {
+    const view = show(queryClient);
+    fireEvent.click(await tab(/^Saved/));
+    return view;
+  };
+  const pick = (...names: string[]) => {
+    fireEvent.click(screen.getByRole("button", { name: "Filter and sort" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Filter( \d)?$/ }));
+    names.forEach((name) => fireEvent.click(screen.getByRole("option", { name })));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  };
+
+  it("a visitor: the empty state, no login prompt", async () => {
+    m.session = false;
+    await open();
+    expect(await screen.findByText("No saved jobs yet")).toBeTruthy();
+    expect(screen.getByText("Jobs you save will appear here")).toBeTruthy();
+    expect((await tab(/^Saved/)).textContent).toBe("Saved (0)");
+    expect(m.openGate).not.toHaveBeenCalled();
+    expect(m.saved).not.toHaveBeenCalled();
+  });
+
+  it("loads 10 at a time, with a spinner; count = cards, every bookmark filled", async () => {
+    saveAll();
+    await open();
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    let answerNow = () => {};
+    const real = m.saved.getMockImplementation()!;
+    m.saved.mockImplementationOnce(async (p) => {
+      await new Promise<void>((done) => { answerNow = done; });
+      return real(p);
+    });
+    await waitFor(() => expect(reachEnd).toHaveLength(1));
+    await scrollToEnd();
+    expect(await screen.findByRole("status", { name: "Loading more saved jobs" })).toBeTruthy();
+    await act(async () => answerNow());
+    await waitFor(() => expect(cards()).toHaveLength(20));
+    await scrollToEnd();
+    await waitFor(() => expect(cards()).toHaveLength(TOTAL));
+    expect(new Set(cards()).size).toBe(TOTAL);
+    expect(reachEnd).toHaveLength(0);
+    expect(await tab(/^Saved \(25\)/)).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: "Save job" })).toHaveLength(0);
+  });
+
+  it("a failed next page keeps the list, does not loop, and can be retried", async () => {
+    saveAll();
+    await open();
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    await waitFor(() => expect(reachEnd).toHaveLength(1));
+    m.saved.mockRejectedValueOnce(new Error("boom"));
+    search("leeds"); // needs every page
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    const calls = m.saved.mock.calls.length;
+    await new Promise((r) => setTimeout(r, 100));
+    expect(m.saved.mock.calls.length).toBe(calls);
+    expect((await tab(/^Saved/)).textContent).toBe("Saved"); // more may match
+    fireEvent.click(retry);
+    await waitFor(() => expect(cards()).toEqual(["Design job 24"]));
+    expect(await tab(/^Saved \(1\)/)).toBeTruthy();
+  });
+
+  it("never says 'No saved jobs yet' while loading, unknown, failed or offline", async () => {
+    m.session = undefined;
+    await open();
+    expect(m.checkSession).toHaveBeenCalled();
+    expect(screen.queryByText("No saved jobs yet")).toBeNull();
+    cleanup();
+    sessionStorage.clear();
+    m.session = true;
+    m.saved.mockRejectedValue(new Error("boom"));
+    await open();
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByText("No saved jobs yet")).toBeNull();
+    saveAll();
+    fireEvent.click(retry);
+    await waitFor(() => expect(cards()).toHaveLength(10));
+  });
+
+  it("search: hint at 1 letter, filters from 2 over all pages, spaces do not matter", async () => {
+    saveAll();
+    await open();
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    const hint = () => screen.queryByText("Type at least 2 characters to search");
+    search("l");
+    expect(hint()).toBeTruthy();
+    expect(hint()!.className).toContain("text-[#555555]"); // not the global light grey
+    expect(cards()).toHaveLength(10);
+    search("le");
+    expect(hint()).toBeNull();
+    await waitFor(() => expect(cards()).toEqual(["Design job 24"]));
+    search("  LEEDS ");
+    expect(cards()).toEqual(["Design job 24"]);
+    expect(query()).toBe("");
+    search("   ");
+    expect(cards()).toHaveLength(TOTAL);
+    expect(await tab(/^Saved \(25\)/)).toBeTruthy();
+    search("nothing");
+    expect(await screen.findByText("No jobs found")).toBeTruthy();
+    expect(await tab(/^Saved \(0\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(cards()).toHaveLength(TOTAL);
+  });
+
+  it("another tab ends the search but not the filter; Back from a job keeps both", async () => {
+    saveAll();
+    const queryClient = client();
+    const first = await open(queryClient);
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    pick("Law");
+    await waitFor(() => expect(cards()).toEqual(["Design job 24"]));
+    search("design");
+    first.unmount();
+    show(queryClient);
+    expect(box().value).toBe("design");
+    expect(cards()).toEqual(["Design job 24"]);
+
+    fireEvent.click(await tab(/^All Jobs/));
+    // The other pages are not kept there, so nobody knows how many match.
+    await waitFor(async () => expect((await tab(/^Saved/)).textContent).toBe("Saved"));
+    fireEvent.click(await tab(/^Saved/));
+    expect(box().value).toBe("");
+    await waitFor(() => expect(cards()).toEqual(["Design job 24"]));
+    expect(await tab(/^Saved \(1\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear All" }));
+    await waitFor(() => expect(cards()).toHaveLength(TOTAL));
+    expect(screen.queryByRole("button", { name: "Clear All" })).toBeNull();
+  });
+
+  it("employment type matches however the job spells it", async () => {
+    saveAll();
+    await open();
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    pick("Full time");
+    await waitFor(() => expect(cards()).toHaveLength(17)); // two of every three
+    expect(await tab(/^Saved \(17\)/)).toBeTruthy();
+  });
+
+  it("unsave: the card goes, count -1, and the jobs behind it still load", async () => {
+    saveAll();
+    await open();
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    fireEvent.click(bookmark("Design job 0"));
+    fireEvent.click(bookmark("Design job 0"));
+    fireEvent.click(bookmark("Audit job 1"));
+    expect(await tab(/^Saved \(23\)/)).toBeTruthy();
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    for (const count of [20, 23]) {
+      await waitFor(() => expect(reachEnd).toHaveLength(1));
+      await scrollToEnd();
+      await waitFor(() => expect(cards()).toHaveLength(count));
+    }
+    expect(cards()).not.toContain("Design job 0");
+    expect(m.unsave).toHaveBeenCalledTimes(2);
+    expect(toast.success).toHaveBeenCalledTimes(2);
+  });
+
+  it("on another tab a filtered Saved list costs one request per save, not one per page", async () => {
+    saveAll();
+    onServer.delete("j0");
+    await open();
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    pick("Law");
+    await waitFor(() => expect(cards()).toEqual(["Design job 24"]));
+    fireEvent.click(await tab(/^All Jobs/));
+    await screen.findByText("Design job 0");
+    await new Promise((r) => setTimeout(r, 100));
+    m.saved.mockClear();
+    fireEvent.click(bookmark("Design job 0"));
+    await waitFor(() => expect(m.saved).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(m.saved.mock.calls).toEqual([[{ limit: 10, page: 1 }]]);
+    // Back on Saved the rest is loaded: once each.
+    fireEvent.click(await tab(/^Saved/));
+    await waitFor(() => expect(cards()).toEqual(["Design job 24"]));
+    expect(await tab(/^Saved \(1\)/)).toBeTruthy();
+    expect(m.saved.mock.calls.slice(1).map(([p]) => p.page)).toEqual([1, 2, 3]);
+  });
+
+  it("the last one unsaved: the empty state; a failed unsave keeps the card", async () => {
+    onServer.add("j0");
+    await open();
+    await screen.findByRole("button", { name: "Remove from saved" });
+    m.unsave.mockRejectedValueOnce(new Error("boom"));
+    fireEvent.click(bookmark("Design job 0"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to remove saved job"));
+    expect(bookmark("Design job 0").getAttribute("aria-label")).toBe("Remove from saved");
+    await waitFor(() => expect((bookmark("Design job 0") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(bookmark("Design job 0"));
+    expect(await screen.findByText("No saved jobs yet")).toBeTruthy();
+    expect(await tab(/^Saved \(0\)/)).toBeTruthy();
+  });
+
+  it("opening the tab shows what was saved elsewhere meanwhile", async () => {
+    show();
+    expect(await tab(/^Saved \(0\)/)).toBeTruthy();
+    onServer.add("j3");
+    fireEvent.click(await tab(/^Saved/));
+    await waitFor(() => expect(cards()).toEqual(["Audit job 3"]));
+  });
+
+  it("session over: a login prompt, not an empty list or (0)", async () => {
+    onServer.add("j0");
+    show();
+    expect(await tab(/^Saved \(1\)/)).toBeTruthy();
+    m.saved.mockRejectedValue(new UnauthenticatedError("no"));
+    fireEvent.click(await tab(/^Saved/));
+    expect(await screen.findByText("Log in to see your saved jobs")).toBeTruthy();
+    m.session = false; // the session check has noticed
+    search("x");
+    expect(screen.getByText("Log in to see your saved jobs")).toBeTruthy();
+    expect((await tab(/^Saved/)).textContent).toBe("Saved");
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    expect(m.push).toHaveBeenCalledWith(expect.stringMatching(/^\/auth\?.*tab=login/));
   });
 });

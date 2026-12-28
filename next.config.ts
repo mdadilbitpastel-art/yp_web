@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
   // turn an uploaded CV PDF into plain text. Marking it external stops the
   // bundler from trying to statically inline its internals (which reference a
   // debug-only test PDF) so it loads at runtime on the Node.js server.
+  allowedDevOrigins: ['*.trycloudflare.com'],
   serverExternalPackages: ["canvas", "pdf-parse"],
   // Production sits behind Google Cloud CDN (load balancer yp-lb, backend
   // service yp-web-backend) with "Dynamic compression: Automatic". Only ONE

@@ -21,6 +21,85 @@ export function toSearchTerm(text: string): string {
   return term.length >= MIN_SEARCH_LENGTH ? term : "";
 }
 
+/** What is picked in the filter pop-up: ids of companies, labels of the rest. */
+export interface JobFilters {
+  company_id: string[];
+  jobsector: string[];
+  employment_type: string[];
+  job_location: string[];
+}
+
+export const EMPTY_JOB_FILTERS: JobFilters = {
+  company_id: [],
+  jobsector: [],
+  employment_type: [],
+  job_location: [],
+};
+
+export const hasJobFilter = (filters: JobFilters): boolean =>
+  Object.values(filters).some((picked) => picked.length > 0);
+
+/** The part of the backend's filter list that is needed to recognise a pick. */
+export interface JobFilterOptions {
+  company?: { id: string | number; name: string }[];
+  employment_type?: { name: string; label: string }[];
+}
+
+const plain = (value: unknown): string => String(value ?? "").trim().toLowerCase();
+/** "Full-time", "Full Time" and "full_time" are one type. */
+const typeKey = (value: unknown): string => plain(value).replace(/[\s_-]+/g, "");
+const locationsOf = (job: JobRow): string[] =>
+  (Array.isArray(job.location) ? job.location : [job.location]).map(plain).filter(Boolean);
+
+/**
+ * Search and filters of the tabs that filter in the browser (Saved, Featured,
+ * Recommended, Applied). `options` may still be unknown.
+ */
+export function filterJobs<T extends JobRow>(
+  jobs: T[],
+  searchText: string,
+  filters: JobFilters,
+  options?: JobFilterOptions,
+): T[] {
+  const term = toSearchTerm(searchText).toLowerCase();
+  if (!term && !hasJobFilter(filters)) return jobs;
+
+  const companyIds = new Set(filters.company_id);
+  // A job whose company id the filter list does not know is matched by name.
+  const companies = Array.isArray(options?.company) ? options.company : [];
+  const knownIds = new Set(companies.map(({ id }) => String(id)));
+  const companyNames = new Set(
+    companies.filter(({ id }) => companyIds.has(String(id))).map(({ name }) => plain(name)),
+  );
+  // The pop-up picks a label; a job may carry the label or the backend's name.
+  const types = new Set(filters.employment_type.map(typeKey));
+  const allTypes = Array.isArray(options?.employment_type) ? options.employment_type : [];
+  for (const { name, label } of allTypes) {
+    if (name && types.has(typeKey(label))) types.add(typeKey(name));
+  }
+  const sectors = new Set(filters.jobsector.map(plain));
+  const locations = new Set(filters.job_location.map(plain));
+
+  return jobs.filter((job) => {
+    if (
+      term &&
+      ![plain(job.title), plain(job.company_name), plain(job.job_sector), ...locationsOf(job)]
+        .some((text) => text.includes(term))
+    ) {
+      return false;
+    }
+    const companyId = String(job.company_id);
+    return (
+      (!companyIds.size ||
+        companyIds.has(companyId) ||
+        (!knownIds.has(companyId) && companyNames.has(plain(job.company_name)))) &&
+      (!sectors.size || sectors.has(plain(job.job_sector))) &&
+      (!types.size || types.has(typeKey(job.employment_type))) &&
+      (!locations.size || locationsOf(job).some((place) => locations.has(place)))
+    );
+  });
+}
+
 /**
  * Puts the search term in the address bar without asking the server for the page
  * again (Next keeps useSearchParams() in step with the native history calls).
@@ -34,6 +113,12 @@ export function writeSearchToUrl(term: string, mode: "push" | "replace"): void {
   if (mode === "push") window.history.pushState(null, "", href);
   else window.history.replaceState(null, "", href);
 }
+
+// Some job services return the backend's whole answer, others its `data`.
+type JobPage = { data?: JobPage; result?: JobRow[]; total_count?: number } | null | undefined;
+export const jobsOfPage = (page: JobPage): JobRow[] => page?.data?.result ?? page?.result ?? [];
+export const totalOfPage = (page: JobPage): number =>
+  Number(page?.data?.total_count ?? page?.total_count ?? 0);
 
 /** Same job twice (the list moved between two page requests): keep the first. */
 export function uniqueJobs<T extends { id: string }>(rows: T[]): T[] {
@@ -96,13 +181,12 @@ export function setCachedJobSaved(queryClient: QueryClient, { jobId, saved }: Sa
   }
 }
 
-type SavedPage = { data?: SavedPage; result?: JobRow[]; total_count?: number };
+type SavedPage = NonNullable<JobPage>;
 
 /** Takes a job off the cached Saved tab, and off its count. */
 function removeFromSavedTab(queryClient: QueryClient, jobId: string): void {
   queryClient.setQueryData<{ pages: SavedPage[] }>(["saved-jobs"], (old) => {
-    const rowsOf = (page: SavedPage) => page?.data?.result ?? page?.result ?? [];
-    if (!old?.pages?.some((page) => rowsOf(page).some((job) => job.id === jobId))) return old;
+    if (!old?.pages?.some((page) => jobsOfPage(page).some((job) => job.id === jobId))) return old;
     const strip = (page: SavedPage): SavedPage => {
       if (page?.data) return { ...page, data: strip(page.data) };
       if (!page?.result) return page;
@@ -130,8 +214,31 @@ export function applyConfirmedSave(queryClient: QueryClient, change: SaveJobVari
   if (!change.saved) removeFromSavedTab(queryClient, change.jobId);
 }
 
-/** After the last running save: a newly saved job joins the Saved tab here. */
+/** Loads the Saved tab again; while a save is running, that save does it at its end. */
 export function refreshSavedJobs(queryClient: QueryClient): void {
-  if (queryClient.isMutating({ mutationKey: SAVE_JOB_MUTATION_KEY }) > 1) return;
+  if (queryClient.isMutating({ mutationKey: SAVE_JOB_MUTATION_KEY }) > 0) return;
   void queryClient.invalidateQueries({ queryKey: ["saved-jobs"] });
+}
+
+/**
+ * Drops every cached page of the Saved tab but the first. React Query refreshes a
+ * list page by page, so all of them would be asked for again after every save.
+ */
+export async function keepFirstSavedPage(queryClient: QueryClient): Promise<void> {
+  const queryKey = ["saved-jobs"];
+  type Saved = { pages: unknown[]; pageParams: unknown[] };
+  const isLong = () => (queryClient.getQueryData<Saved>(queryKey)?.pages.length ?? 0) > 1;
+  if (!isLong()) return;
+  // A request on its way would bring the other pages back.
+  const wasLoading = queryClient.isFetching({ queryKey }) > 0;
+  await queryClient.cancelQueries({ queryKey });
+  if (isLong()) {
+    const state = queryClient.getQueryState(queryKey);
+    queryClient.setQueryData<Saved>(
+      queryKey,
+      (old) => old && { pages: old.pages.slice(0, 1), pageParams: old.pageParams.slice(0, 1) },
+      { updatedAt: state?.dataUpdatedAt },
+    );
+  }
+  if (wasLoading) refreshSavedJobs(queryClient);
 }

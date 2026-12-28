@@ -7,7 +7,7 @@ export default function LoadMoreError({
   onRetry: () => void;
 }) {
   return (
-    <div role="alert" className="py-4 text-center text-sm text-[#888888]">
+    <div role="alert" className="py-4 text-center text-sm text-[#666666] dark:text-[#888888]">
       {message}{" "}
       <button
         type="button"
