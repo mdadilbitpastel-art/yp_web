@@ -63,6 +63,7 @@ import {
   writeSearchToUrl
 } from '@/lib/jobList'
 import { useSaveJob } from '@/app/hooks/useSaveJob'
+import { useRecommendedJobs } from '@/app/hooks/useRecommendedJobs'
 import { useSavedJobs } from '@/app/hooks/useSavedJobs'
 import JobListItem from './JobListItem'
 import LoadMoreError from '../home/LoadMoreError'
@@ -88,6 +89,10 @@ import EmptyStateIcon from '@/components/commonUI/EmptyStateIcon'
 import { useFitEmptyState } from '@/app/hooks/useFitEmptyState'
 
 type TabType = 'all' | 'featured' | 'saved' | 'recommended' | 'latest'
+
+// The search text of these tabs lasts until another tab is opened (their filters
+// and sort stay). Back from a job is no tab change: it is kept there.
+const TABS_FORGETTING_SEARCH = ['saved', 'recommended']
 
 /**
  * Sidebar tab icon — outline normally, solid once the tab is active. lucide
@@ -299,12 +304,20 @@ const JobListing = () => {
 
   const isAllTab = activeTab === 'all' && !showAppliedJobs
   const isSavedTab = activeTab === 'saved' && !showAppliedJobs
+  const isRecommendedTab = activeTab === 'recommended' && !showAppliedJobs
 
-  // The search text of the Saved tab lasts until another tab is opened (its
-  // filters and sort stay). Back from a job is no tab change: it is kept there.
-  const forgetSavedSearch = useCallback(
-    () =>
-      setClientSearchByTab(prev => (prev.saved ? { ...prev, saved: '' } : prev)),
+  const forgetOtherSearches = useCallback(
+    (openTab: string) =>
+      setClientSearchByTab(prev =>
+        TABS_FORGETTING_SEARCH.some(tab => tab !== openTab && prev[tab])
+          ? Object.fromEntries(
+              Object.entries(prev).filter(
+                ([tab]) =>
+                  tab === openTab || !TABS_FORGETTING_SEARCH.includes(tab)
+              )
+            )
+          : prev
+      ),
     []
   )
 
@@ -342,7 +355,7 @@ const JobListing = () => {
     if (term) {
       setShowAppliedJobs(false)
       setActiveTab('all')
-      forgetSavedSearch()
+      forgetOtherSearches('all')
       if (!isAllTab) setIsFilterOpen(tabHasFilter('all'))
       applyServerSearch(text)
     } else if (isAllTab) {
@@ -689,29 +702,6 @@ const JobListing = () => {
     initialPageParam: 1
   })
 
-  /* ---------------- RECOMMENDED JOBS WITH INFINITE SCROLL ---------------- */
-  const {
-    data: recommendedData,
-    isLoading: recommendedLoading,
-    hasNextPage: recommendedHasNextPage,
-    fetchNextPage: recommendedFetchNextPage,
-    isFetchingNextPage: recommendedIsFetchingNextPage
-  } = useInfiniteQuery({
-    queryKey: ['recommended-jobs'],
-    // Recommendations are a soft-auth (public) read now — fetch for anonymous
-    // visitors too, not only when signed in.
-    enabled: true,
-    queryFn: ({ pageParam = 1 }) =>
-      fetchRecomendedJobs({ limit: 10, page: pageParam }),
-    getNextPageParam: (lastPage, allPages) => {
-      const currentPage = allPages.length
-      const totalCount = totalOfPage(lastPage)
-      const totalPages = Math.ceil(totalCount / 10)
-      return currentPage < totalPages ? currentPage + 1 : undefined
-    },
-    initialPageParam: 1
-  })
-
   /* ---------------- FEATURED JOBS WITH INFINITE SCROLL ---------------- */
   const {
     data: featuredData,
@@ -736,16 +726,24 @@ const JobListing = () => {
     initialPageParam: 1
   })
 
-  /* ---------------- SAVED JOBS ---------------- */
-  const savedIsNarrowed =
-    hasJobFilter(filtersByTab.saved ?? emptyFilters) ||
-    toSearchTerm(clientSearchByTab.saved ?? '') !== ''
+  /* ---------------- SAVED AND RECOMMENDED JOBS ---------------- */
+  const isNarrowed = (tabKey: string) =>
+    hasJobFilter(filtersByTab[tabKey] ?? emptyFilters) ||
+    toSearchTerm(clientSearchByTab[tabKey] ?? '') !== ''
+  const needsAllPages = (tabKey: string) =>
+    isNarrowed(tabKey) ||
+    (sortByTab[tabKey] ?? 'recently_added') !== 'recently_added'
   const saved = useSavedJobs({
     isOpen: isSavedTab,
-    needsAllPages:
-      savedIsNarrowed ||
-      (sortByTab.saved ?? 'recently_added') !== 'recently_added'
+    needsAllPages: needsAllPages('saved')
   })
+  const recommended = useRecommendedJobs({
+    isOpen: isRecommendedTab,
+    needsAllPages: needsAllPages('recommended')
+  })
+  // The open one of the two, with its name for messages.
+  const openList = isSavedTab ? saved : isRecommendedTab ? recommended : null
+  const openListName = isSavedTab ? 'saved' : 'recommended'
 
   /* ---------------- APPLIED JOBS WITH INFINITE SCROLL ---------------- */
   const {
@@ -768,7 +766,7 @@ const JobListing = () => {
     enabled: hasSession === true
   })
 
-  // Recommended / Featured / Applied (Saved: see useSavedJobs) are filtered & sorted client-side, so the
+  // Featured / Applied (Saved, Recommended: see useJobPages) are filtered & sorted client-side, so the
   // visible list is only ever as complete as the pages already fetched. When
   // the user has an active search / filter / sort on one of these tabs, pull
   // every remaining page so the filter applies across the full dataset rather
@@ -782,12 +780,6 @@ const JobListing = () => {
     if (!hasActiveClientFilters) return
     const currentTab = showAppliedJobs ? 'applied' : activeTab
     if (
-      currentTab === 'recommended' &&
-      recommendedHasNextPage &&
-      !recommendedIsFetchingNextPage
-    ) {
-      recommendedFetchNextPage()
-    } else if (
       currentTab === 'featured' &&
       featuredHasNextPage &&
       !featuredIsFetchingNextPage
@@ -804,9 +796,6 @@ const JobListing = () => {
     hasActiveClientFilters,
     activeTab,
     showAppliedJobs,
-    recommendedHasNextPage,
-    recommendedIsFetchingNextPage,
-    recommendedFetchNextPage,
     featuredHasNextPage,
     featuredIsFetchingNextPage,
     featuredFetchNextPage,
@@ -846,13 +835,14 @@ const JobListing = () => {
   /* ---------------- INTERSECTION OBSERVER FOR INFINITE SCROLL ---------------- */
   const observerTarget = useRef<HTMLDivElement>(null)
 
-  // All and Saved. Re-created after every page, so pages keep loading until the
+  // All, Saved and Recommended. Re-created after every page, so pages keep loading until the
   // column is full. After a failure the user decides to retry.
   const allCanLoadMore =
     hasNextPage && !isFetchingNextPage && !isFetchNextPageError && !jobsPaused
   const canLoadMore =
-    (isAllTab && allCanLoadMore) || (isSavedTab && saved.canLoadMore)
-  const loadMore = isSavedTab ? saved.loadMore : fetchNextPage
+    (isAllTab && allCanLoadMore) || Boolean(openList?.canLoadMore)
+  const loadMore = openList ? openList.loadMore : fetchNextPage
+  const openListJobs = openList?.jobs
   useEffect(() => {
     const target = observerTarget.current
     if (!target || !canLoadMore) return
@@ -865,22 +855,17 @@ const JobListing = () => {
     observer.observe(target)
     return () => observer.disconnect()
     // The lists: a quick answer can come without a render that shows it loading.
-  }, [canLoadMore, loadMore, jobsData, saved.jobs])
+  }, [canLoadMore, loadMore, jobsData, openListJobs])
 
   // The other tabs.
   useEffect(() => {
-    if (!observerTarget.current || isAllTab || isSavedTab) return
+    if (!observerTarget.current || isAllTab || isSavedTab || isRecommendedTab)
+      return
 
     const observer = new IntersectionObserver(
       entries => {
         if (entries[0].isIntersecting) {
           if (
-            activeTab === 'recommended' &&
-            recommendedHasNextPage &&
-            !recommendedIsFetchingNextPage
-          ) {
-            recommendedFetchNextPage()
-          } else if (
             activeTab === 'featured' &&
             featuredHasNextPage &&
             !featuredIsFetchingNextPage
@@ -913,10 +898,9 @@ const JobListing = () => {
     activeTab,
     isAllTab,
     isSavedTab,
-    recommendedHasNextPage,
+    isRecommendedTab,
     featuredHasNextPage,
     appliedHasNextPage,
-    recommendedFetchNextPage,
     featuredFetchNextPage,
     appliedFetchNextPage
   ])
@@ -982,16 +966,13 @@ const JobListing = () => {
     void (jobsData ? fetchNextPage() : refetchJobs())
   }
 
-  const allRecommendedJobs =
-    recommendedData?.pages.flatMap(page => jobsOfPage(page)) || []
-
   const filteredRecommendedJobs = useMemo(() => {
     return filterJobsClientSide(
-      allRecommendedJobs,
+      recommended.jobs,
       clientSearchInput,
       selectedFilters
     )
-  }, [allRecommendedJobs, clientSearchInput, selectedFilters, filterJobsClientSide])
+  }, [recommended.jobs, clientSearchInput, selectedFilters, filterJobsClientSide])
 
   const allFeaturedJobs =
     featuredData?.pages.flatMap(page => jobsOfPage(page)) || []
@@ -1046,15 +1027,18 @@ const JobListing = () => {
   }
 
   // Narrowed: as many as match, once every page is here to tell.
-  const savedCount = !savedIsNarrowed
-    ? saved.total
-    : saved.status === 'ready' && !saved.hasMore
-    ? filterJobsClientSide(
-        saved.jobs,
-        clientSearchByTab.saved ?? '',
-        filtersByTab.saved ?? emptyFilters
-      ).length
-    : undefined
+  const pagedCountFor = (
+    tabKey: string,
+    list: typeof saved | typeof recommended
+  ): number | undefined => {
+    if (!isNarrowed(tabKey)) return list.total
+    if (list.status !== 'ready' || list.hasMore) return undefined
+    return filterJobsClientSide(
+      list.jobs,
+      clientSearchByTab[tabKey] ?? '',
+      filtersByTab[tabKey] ?? emptyFilters
+    ).length
+  }
 
   const countLabel = (count?: number) =>
     count === undefined ? '' : ` (${count})`
@@ -1089,9 +1073,8 @@ const JobListing = () => {
 
   const isLoadingMainContent =
     (activeTab === 'all' && jobsLoading) ||
-    (activeTab === 'recommended' && recommendedLoading) ||
     (activeTab === 'featured' && featuredLoading) ||
-    (isSavedTab && saved.status === 'loading') ||
+    openList?.status === 'loading' ||
     (showAppliedJobs && appliedLoading)
 
   const rawCurrentJobs = showAppliedJobs
@@ -1125,8 +1108,11 @@ const JobListing = () => {
   }, [rawCurrentJobs, sortBy, activeTab, showAppliedJobs])
 
   // No card to show yet, but there may be one on the pages still on their way.
-  const savedStillLooking =
-    isSavedTab && currentJobs.length === 0 && saved.isIncomplete
+  // Neither a part of the list sorted by title: its cards would move.
+  const stillLooking =
+    Boolean(openList?.isIncomplete) &&
+    (currentJobs.length === 0 ||
+      (sortBy !== 'recently_added' && Boolean(openList?.hasMore)))
 
   const currentSearchQuery =
     isAllTab ? serverSearch : clientSearchInput
@@ -1135,8 +1121,8 @@ const JobListing = () => {
 
   const handleTabChange = (tab: TabType) => {
     // Every tab keeps its own search text (All in serverSearchInput, the others
-    // in clientSearchByTab), except Saved.
-    if (tab !== 'saved') forgetSavedSearch()
+    // in clientSearchByTab), except TABS_FORGETTING_SEARCH.
+    forgetOtherSearches(tab)
     setShowAppliedJobs(false) // Reset applied jobs toggle when switching tabs
 
     // Filters / sort are NOT cleared on a sub-tab switch: each tab keeps its own
@@ -1147,6 +1133,7 @@ const JobListing = () => {
 
     queryClient.invalidateQueries({ queryKey: ['jobs'] })
     if (tab === 'saved' && !isSavedTab) saved.refresh()
+    if (tab === 'recommended' && !isRecommendedTab) recommended.refresh()
 
     setActiveTab(tab)
 
@@ -1351,7 +1338,7 @@ const JobListing = () => {
                       active={activeTab === 'saved' && !showAppliedJobs}
                     />
                     Saved
-                    {countLabel(savedCount)}
+                    {countLabel(pagedCountFor('saved', saved))}
                   </span>
                 </button>
                    <button
@@ -1369,7 +1356,7 @@ const JobListing = () => {
                     />
                     <span className='ml-0.5'>
                       Recommended
-                    {countLabel(sidebarCountFor(allRecommendedJobs, 'recommended', recommendedData))}
+                    {countLabel(pagedCountFor('recommended', recommended))}
                     </span>
                     <RecommendedInfoTooltip />
                   </span>
@@ -1378,7 +1365,7 @@ const JobListing = () => {
                   onClick={() => {
                     setShowAppliedJobs(true)
                     setActiveTab('all') // Reset active tab to avoid conflicts
-                    forgetSavedSearch()
+                    forgetOtherSearches('applied')
                     // Applied keeps its own saved filter + search (per-tab);
                     // the All Jobs search is kept too — don't wipe.
                     // Open the panel only if Applied actually has a filter.
@@ -1798,13 +1785,13 @@ const JobListing = () => {
                         )}
                         onRetry={retryJobs}
                       />
-                    ) : isSavedTab && saved.status === 'failed' ? (
+                    ) : openList?.status === 'failed' ? (
                       <LoadMoreError
                         message={getRequestErrorMessage(
-                          saved.error,
-                          'Failed to load your saved jobs.'
+                          openList.error,
+                          `Failed to load your ${openListName} jobs.`
                         )}
-                        onRetry={saved.retry}
+                        onRetry={openList.retry}
                       />
                     ) : isSavedTab && saved.status === 'signedOut' ? (
                       <div
@@ -1828,6 +1815,8 @@ const JobListing = () => {
                           Log in
                         </button>
                       </div>
+                    ) : stillLooking ? (
+                      <JobCardSkeleton />
                     ) : currentJobs.length > 0 ? (
                       currentJobs.map((job: any, index: number) => (
                         <JobListItem
@@ -1843,8 +1832,6 @@ const JobListing = () => {
                           onToggleSave={toggleSave}
                         />
                       ))
-                    ) : savedStillLooking ? (
-                      <JobCardSkeleton />
                     ) : (
                       <div
                         ref={fitEmptyRef}
@@ -1892,32 +1879,31 @@ const JobListing = () => {
                             )}
                           </div>
                         )
-                      : isSavedTab
-                      ? saved.hasMore && (
+                      : openList
+                      ? openList.hasMore && (
                           <div
                             ref={observerTarget}
                             className='flex justify-center py-6'
                           >
-                            {saved.isLoadingMore && (
+                            {openList.isLoadingMore && (
                               <div
                                 role='status'
-                                aria-label='Loading more saved jobs'
+                                aria-label={`Loading more ${openListName} jobs`}
                                 className='animate-spin rounded-full h-6 w-6 border-b-2 border-blue-500'
                               ></div>
                             )}
-                            {saved.moreFailed && (
+                            {openList.moreFailed && (
                               <LoadMoreError
                                 message={getRequestErrorMessage(
-                                  saved.error,
-                                  'More saved jobs could not be loaded.'
+                                  openList.error,
+                                  `More ${openListName} jobs could not be loaded.`
                                 )}
-                                onRetry={saved.retry}
+                                onRetry={openList.retry}
                               />
                             )}
                           </div>
                         )
-                      : ((activeTab === 'recommended' && recommendedHasNextPage) ||
-                          (activeTab === 'featured' && featuredHasNextPage) ||
+                      : ((activeTab === 'featured' && featuredHasNextPage) ||
                           (showAppliedJobs && appliedHasNextPage)) && (
                           <div ref={observerTarget} className='h-[1px]' />
                         )}

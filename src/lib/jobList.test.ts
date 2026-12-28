@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
   applyConfirmedSave,
   EMPTY_JOB_FILTERS,
@@ -28,6 +28,7 @@ describe("jobList", () => {
     qc.setQueryData(["jobs", { search: "" }], { pages: [{ data: { result: [a, b], total_count: 2 } }] }, old);
     qc.setQueryData(["featured-jobs"], { pages: [{ result: [a] }] }, old);
     qc.setQueryData(["recommended-jobs-top", {}], { data: { result: [a] } }, old);
+    qc.setQueryData(["recommended-jobs", "all"], { pages: [{ result: [a, b] }] }, old);
     qc.setQueryData(["job-details", "a"], { data: a }, old);
     qc.setQueryData(["similar-jobs", "b", 1], { jobs: [a] }, old);
     qc.setQueryData(["company-jobs", "c1", 1], { jobs: [a, b] }, old);
@@ -37,6 +38,7 @@ describe("jobList", () => {
     expect(qc.getQueryData(["jobs", { search: "" }])).toEqual({ pages: [{ data: { result: [saved, b], total_count: 2 } }] });
     expect(qc.getQueryData(["featured-jobs"])).toEqual({ pages: [{ result: [saved] }] });
     expect(qc.getQueryData(["recommended-jobs-top", {}])).toEqual({ data: { result: [saved] } });
+    expect(qc.getQueryData(["recommended-jobs", "all"])).toEqual({ pages: [{ result: [saved, b] }] });
     expect(qc.getQueryData(["job-details", "a"])).toEqual({ data: saved });
     expect(qc.getQueryData(["similar-jobs", "b", 1])).toEqual({ jobs: [saved] });
     expect(qc.getQueryData(["company-jobs", "c1", 1])).toEqual({ jobs: [saved, b] });
@@ -47,12 +49,34 @@ describe("jobList", () => {
   it("a confirmed unsave leaves the Saved tab once, also when repeated", () => {
     const qc = new QueryClient();
     qc.setQueryData(["saved-jobs"], { pages: [{ result: [a], total_count: 12 }, { result: [b], total_count: 12 }] });
+    qc.setQueryData(["saved-jobs", "all"], { pages: [{ result: [a, b], total_count: 12 }] });
     applyConfirmedSave(qc, { jobId: "b", saved: false });
     applyConfirmedSave(qc, { jobId: "b", saved: false });
+    expect(qc.getQueryData(["saved-jobs", "all"])).toEqual({ pages: [{ result: [a], total_count: 11 }] });
     expect(qc.getQueryData(["saved-jobs"])).toEqual({
       pages: [{ result: [a], total_count: 11 }, { result: [], total_count: 11 }],
     });
   });
+});
+
+it("a full list on its way during a save is read again: its answer has the old flag", async () => {
+  const qc = new QueryClient();
+  const queryKey = ["recommended-jobs", "all"];
+  let flag = "0";
+  const answers: (() => void)[] = [];
+  const queryFn = ({ signal }: { signal: AbortSignal }) => {
+    void signal;
+    const result = [{ id: "a", saved_jobs: flag }];
+    return new Promise((done) => answers.push(() => done({ pages: [{ result }] })));
+  };
+  const stop = new QueryObserver(qc, { queryKey, queryFn }).subscribe(() => {});
+  flag = "1";
+  applyConfirmedSave(qc, { jobId: "a", saved: true });
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  answers.forEach((answer) => answer());
+  await vi.waitFor(() =>
+    expect(qc.getQueryData(queryKey)).toEqual({ pages: [{ result: [{ id: "a", saved_jobs: "1" }] }] }));
+  stop();
 });
 
 describe("filterJobs", () => {

@@ -167,6 +167,24 @@ function PortalTooltip({
     };
   }, [open, measure]);
 
+  // A tap elsewhere closes it: a touch screen sends no "mouse leaves", and iPhones
+  // keep the focus when the tapped spot cannot take it. Esc does too.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!wrapperRef.current?.contains(event.target as Node)) hide();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") hide();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, hide]);
+
   const panel =
     open && typeof document !== "undefined"
       ? createPortal(

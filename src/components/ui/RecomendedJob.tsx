@@ -6,6 +6,7 @@ import Image from 'next/image'
 import DefaultJobProfile from '../../../public/images/DefaultJobImage.svg'
 import JobCard from '../commonUI/JobCard'
 import RecommendedInfoTooltip from '../commonUI/RecommendedInfoTooltip'
+import { applyConfirmedSave } from '@/lib/jobList'
 import { useTheme } from '@/context/ThemeContext'
 
 import { toast } from 'react-toastify'
@@ -190,7 +191,9 @@ export default function RecomendedJob ({
 
       return { previousSavedJobs }
     },
-    onSuccess: async () => {
+    onSuccess: async (_data, jobId) => {
+      // In every job list, the full Recommended and Saved lists too.
+      applyConfirmedSave(queryClient, { jobId, saved: true })
       toast.success('Job saved successfully!')
       // Await invalidation before clearing loading state to prevent flash
       await Promise.all([
@@ -309,7 +312,8 @@ export default function RecomendedJob ({
 
       return { previousSavedJobs }
     },
-    onSuccess: async () => {
+    onSuccess: async (_data, jobId) => {
+      applyConfirmedSave(queryClient, { jobId, saved: false })
       toast.success('Job removed successfully!')
       // Await invalidation before clearing loading state to prevent flash
       await Promise.all([

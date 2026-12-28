@@ -18,7 +18,6 @@ import { UnauthenticatedError } from "@/lib/authError";
 import { useSavedJobs } from "./useSavedJobs";
 
 let total = 0;
-const pages = () => m.saved.mock.calls.map(([payload]) => payload.page);
 const pause = () => act(() => new Promise((r) => setTimeout(r, 50)));
 const show = (isOpen: boolean, needsAllPages = false) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
@@ -84,39 +83,41 @@ it("a visitor has none; offline is a failure; a session that ended is neither", 
   await waitFor(() => expect(refused.result.current.status).toBe("signedOut"));
 });
 
-it("every page is loaded only while the tab is open, then dropped; a refresh is one request", async () => {
+it("the whole list is loaded only while the tab is open, in one go; a refresh is one request", async () => {
   const { result, rerender } = show(false, true);
   await waitFor(() => expect(result.current.total).toBe(95));
   await pause();
-  expect(pages()).toEqual([1]);
+  expect(m.saved.mock.calls).toEqual([[{ limit: 10, page: 1 }]]);
 
   rerender({ isOpen: true, needsAllPages: true });
   await waitFor(() => expect(result.current.jobs).toHaveLength(95));
-  expect(pages()).toHaveLength(10);
+  expect(m.saved.mock.calls.slice(1)).toEqual([[{ limit: 100, page: 1 }]]);
 
+  // Something is saved while another tab is open: how many match is not known now.
   rerender({ isOpen: false, needsAllPages: true });
-  await waitFor(() => expect(result.current.jobs).toHaveLength(10));
+  expect(result.current).toMatchObject({ total: 95, hasMore: false });
   m.saved.mockClear();
   total = 96;
   act(() => result.current.refresh());
   await waitFor(() => expect(result.current.total).toBe(96));
   await pause();
-  expect(pages()).toEqual([1]);
+  expect(result.current.hasMore).toBe(true);
+  expect(m.saved.mock.calls).toEqual([[{ limit: 10, page: 1 }]]);
+  rerender({ isOpen: true, needsAllPages: true });
+  await waitFor(() => expect(result.current.jobs).toHaveLength(96));
 });
 
-it("leaving the tab while pages are loading stops them", async () => {
-  const { result, rerender } = show(true, true);
-  await waitFor(() => expect(result.current.jobs.length).toBeGreaterThan(10));
-  rerender({ isOpen: false, needsAllPages: true });
+it("leaving the tab after scrolling keeps the first page only", async () => {
+  const { result, rerender } = show(true);
+  await waitFor(() => expect(result.current.canLoadMore).toBe(true));
+  await act(async () => { await result.current.loadMore(); });
+  await waitFor(() => expect(result.current.jobs).toHaveLength(20));
+  rerender({ isOpen: false, needsAllPages: false });
   await waitFor(() => expect(result.current.jobs).toHaveLength(10));
-  const asked = m.saved.mock.calls.length;
-  await pause();
-  expect(m.saved.mock.calls.length).toBeLessThanOrEqual(asked + 1);
-  expect(result.current.jobs).toHaveLength(10);
   expect(result.current.total).toBe(95);
 });
 
-it("Back from a job (a new mount on Saved) finds every page still there", async () => {
+it("Back from a job (a new mount on Saved) finds the whole list still there", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } });
   const options = {
     initialProps: { isOpen: true, needsAllPages: true },

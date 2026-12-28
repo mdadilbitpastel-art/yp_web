@@ -1,7 +1,8 @@
 // Helpers of the job list (components/jobs/JobListing.tsx) and of saving a job
 // anywhere (app/hooks/useSaveJob.ts).
 
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
+import type { FetchJobsPayload } from "@/services/jobs.services";
 
 /** Every running save / unsave: see app/hooks/useSaveJob.ts. */
 export const SAVE_JOB_MUTATION_KEY = ["save-job"] as const;
@@ -115,7 +116,7 @@ export function writeSearchToUrl(term: string, mode: "push" | "replace"): void {
 }
 
 // Some job services return the backend's whole answer, others its `data`.
-type JobPage = { data?: JobPage; result?: JobRow[]; total_count?: number } | null | undefined;
+export type JobPage = { data?: JobPage; result?: JobRow[]; total_count?: number } | null | undefined;
 export const jobsOfPage = (page: JobPage): JobRow[] => page?.data?.result ?? page?.result ?? [];
 export const totalOfPage = (page: JobPage): number =>
   Number(page?.data?.total_count ?? page?.total_count ?? 0);
@@ -124,6 +125,29 @@ export const totalOfPage = (page: JobPage): number =>
 export function uniqueJobs<T extends { id: string }>(rows: T[]): T[] {
   const seen = new Set<string>();
   return rows.filter((row) => !seen.has(row.id) && seen.add(row.id));
+}
+
+/** Second part of the key of a tab's whole list: ["saved-jobs", "all"]. */
+export const FULL_LIST = "all";
+const FULL_LIST_BATCH = 100;
+
+/**
+ * Every page of a list, in as few requests as possible. The size of a batch is
+ * read from the first answer, in case the backend caps `limit`.
+ */
+export async function fetchFullList(
+  fetchPage: (payload: FetchJobsPayload) => Promise<JobPage>,
+  signal: AbortSignal,
+): Promise<{ pages: JobPage[] }> {
+  const first = await fetchPage({ limit: FULL_LIST_BATCH, page: 1 });
+  const pages = [first];
+  const batch = jobsOfPage(first).length;
+  const requests = batch > 0 ? Math.ceil(totalOfPage(first) / batch) : 1;
+  for (let page = 2; page <= requests; page++) {
+    signal.throwIfAborted();
+    pages.push(await fetchPage({ limit: FULL_LIST_BATCH, page }));
+  }
+  return { pages };
 }
 
 // Every cached answer that holds jobs with their saved flag.
@@ -183,9 +207,9 @@ export function setCachedJobSaved(queryClient: QueryClient, { jobId, saved }: Sa
 
 type SavedPage = NonNullable<JobPage>;
 
-/** Takes a job off the cached Saved tab, and off its count. */
+/** Takes a job off the cached Saved tab (its pages and its full list), and off the count. */
 function removeFromSavedTab(queryClient: QueryClient, jobId: string): void {
-  queryClient.setQueryData<{ pages: SavedPage[] }>(["saved-jobs"], (old) => {
+  queryClient.setQueriesData<{ pages: SavedPage[] }>({ queryKey: ["saved-jobs"] }, (old) => {
     if (!old?.pages?.some((page) => jobsOfPage(page).some((job) => job.id === jobId))) return old;
     const strip = (page: SavedPage): SavedPage => {
       if (page?.data) return { ...page, data: strip(page.data) };
@@ -208,37 +232,65 @@ export async function stopJobRefreshes(queryClient: QueryClient): Promise<void> 
   });
 }
 
+/**
+ * A full list on its way for the first time can have been read before the save, and
+ * its cards are usable meanwhile: start it again, or it brings the old flag back.
+ */
+async function restartFullLists(queryClient: QueryClient): Promise<void> {
+  const predicate = ({ queryKey, state }: Query) =>
+    queryKey[1] === FULL_LIST && state.data === undefined && state.fetchStatus !== "idle";
+  const keys = queryClient.getQueryCache().findAll({ predicate }).map(({ queryKey }) => queryKey);
+  await Promise.all(
+    keys.map(async (queryKey) => {
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      await queryClient.refetchQueries({ queryKey, exact: true });
+    }),
+  );
+}
+
 /** After the server confirmed a save / unsave: every list is right at once. */
 export function applyConfirmedSave(queryClient: QueryClient, change: SaveJobVariables): void {
   setCachedJobSaved(queryClient, change);
   if (!change.saved) removeFromSavedTab(queryClient, change.jobId);
-}
-
-/** Loads the Saved tab again; while a save is running, that save does it at its end. */
-export function refreshSavedJobs(queryClient: QueryClient): void {
-  if (queryClient.isMutating({ mutationKey: SAVE_JOB_MUTATION_KEY }) > 0) return;
-  void queryClient.invalidateQueries({ queryKey: ["saved-jobs"] });
+  void restartFullLists(queryClient);
 }
 
 /**
- * Drops every cached page of the Saved tab but the first. React Query refreshes a
- * list page by page, so all of them would be asked for again after every save.
+ * Loads one list again; while a save is running, no: it would bring the old flag
+ * back. With `exact` its full list is left alone.
  */
-export async function keepFirstSavedPage(queryClient: QueryClient): Promise<void> {
-  const queryKey = ["saved-jobs"];
-  type Saved = { pages: unknown[]; pageParams: unknown[] };
-  const isLong = () => (queryClient.getQueryData<Saved>(queryKey)?.pages.length ?? 0) > 1;
+export function refreshJobTab(
+  queryClient: QueryClient,
+  key: string,
+  { exact = false }: { exact?: boolean } = {},
+): void {
+  if (queryClient.isMutating({ mutationKey: SAVE_JOB_MUTATION_KEY }) > 0) return;
+  void queryClient.invalidateQueries({ queryKey: [key], exact });
+}
+
+/** Loads the Saved tab again; while a save is running, that save does it at its end. */
+export const refreshSavedJobs = (queryClient: QueryClient): void =>
+  refreshJobTab(queryClient, "saved-jobs");
+
+/**
+ * Drops every cached page of a tab but the first (not its full list). React Query refreshes a list
+ * page by page, so all of them would be asked for again at every refresh.
+ */
+export async function keepFirstPage(queryClient: QueryClient, key: string): Promise<void> {
+  const queryKey = [key];
+  type Pages = { pages: unknown[]; pageParams: unknown[] };
+  const isLong = () => (queryClient.getQueryData<Pages>(queryKey)?.pages.length ?? 0) > 1;
   if (!isLong()) return;
   // A request on its way would bring the other pages back.
-  const wasLoading = queryClient.isFetching({ queryKey }) > 0;
-  await queryClient.cancelQueries({ queryKey });
+  const wasLoading = queryClient.isFetching({ queryKey, exact: true }) > 0;
+  await queryClient.cancelQueries({ queryKey, exact: true });
   if (isLong()) {
     const state = queryClient.getQueryState(queryKey);
-    queryClient.setQueryData<Saved>(
+    queryClient.setQueryData<Pages>(
       queryKey,
       (old) => old && { pages: old.pages.slice(0, 1), pageParams: old.pageParams.slice(0, 1) },
       { updatedAt: state?.dataUpdatedAt },
     );
   }
-  if (wasLoading) refreshSavedJobs(queryClient);
+  if (wasLoading) refreshJobTab(queryClient, key, { exact: true });
 }

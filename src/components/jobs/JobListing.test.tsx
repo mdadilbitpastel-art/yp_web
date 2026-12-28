@@ -17,6 +17,7 @@ const m = vi.hoisted(() => {
     router: { push },
     gated: false,
     featured: vi.fn(),
+    recommended: vi.fn(),
     checkSession: vi.fn(),
     session: true as boolean | undefined,
     cardRenders: vi.fn(),
@@ -70,7 +71,7 @@ vi.mock("@/helpers/dateFormatter", async (load) => {
 vi.mock("@/services/company.services", () => ({}));
 vi.mock("@/services/jobs.services", () => ({
   fetchJobs: m.jobs,
-  fetchRecomendedJobs: vi.fn(async () => ({ result: [], total_count: 0 })),
+  fetchRecomendedJobs: m.recommended,
   fetchFeaturedJobs: m.featured,
   fetchAppliedJobs: vi.fn(async () => ({ result: [], total_count: 0 })),
   fetchSavedJobs: m.saved,
@@ -133,6 +134,7 @@ beforeEach(() => {
   m.gated = false;
   m.session = true;
   m.featured.mockImplementation(async () => ({ result: [row(0)], total_count: 1 }));
+  m.recommended.mockImplementation(async () => ({ result: [], total_count: 0 }));
   reachEnd = [];
   native.push.call(window.history, null, "", "/jobs");
   for (const name of ["push", "replace"] as const) {
@@ -455,6 +457,226 @@ describe("Jobs page, All Jobs tab: save", { timeout: 20_000 }, () => {
   });
 });
 
+describe("Jobs page, Recommended tab", { timeout: 20_000 }, () => {
+  const LAST = 24;
+  /** Every job, in the backend's order: 24 first. Only job 0 (on page 3) is in Leeds. */
+  const list = () => Array.from({ length: TOTAL }, (_, n) => row(LAST - n)).map((job) => ({
+    ...job,
+    employment_type: job.id === "j0" ? "full_time" : "Part time",
+    job_sector: job.id === "j0" ? "Law" : "Media",
+    company_id: job.id === "j0" ? "unlisted" : job.company_id,
+    company_name: job.id === "j0" ? "Acme" : job.company_name,
+    location: [job.id === "j0" ? "Leeds" : "London"],
+  }));
+  beforeEach(() => {
+    m.recommended.mockImplementation(async ({ page, limit }: Payload) => ({
+      result: list().slice((page - 1) * limit, page * limit),
+      total_count: TOTAL,
+    }));
+  });
+  const open = async (queryClient = client()) => {
+    const view = show(queryClient);
+    fireEvent.click(await tab(/^Recommended/));
+    return view;
+  };
+  const pick = (...names: string[]) => {
+    fireEvent.click(screen.getByRole("button", { name: /^Filter( \d)?$/ }));
+    names.forEach((name) => fireEvent.click(screen.getByRole("option", { name })));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  };
+  const panel = () => fireEvent.click(screen.getByRole("button", { name: /^Filter and sort/ }));
+
+  it("a visitor sees the list; the info icon does not switch tabs", async () => {
+    m.session = false;
+    m.gated = true;
+    show();
+    await screen.findByText("Design job 0");
+    fireEvent.click(await screen.findByRole("button", { name: "What does Recommended mean?" }));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All Jobs ");
+    fireEvent.click(await tab(/^Recommended/));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Recommended ");
+    await waitFor(() => expect(cards()[0]).toBe("Design job 24"));
+    fireEvent.click(bookmark("Design job 24"));
+    expect(m.openGate).toHaveBeenCalledTimes(1);
+    expect(m.save).not.toHaveBeenCalled();
+  });
+
+  it("loads 10 at a time, with a spinner; the count equals the cards", async () => {
+    await open();
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    let answerNow = () => {};
+    const real = m.recommended.getMockImplementation()!;
+    m.recommended.mockImplementationOnce(async (p) => {
+      await new Promise<void>((done) => { answerNow = done; });
+      return real(p);
+    });
+    await waitFor(() => expect(reachEnd).toHaveLength(1));
+    await scrollToEnd();
+    expect(await screen.findByRole("status", { name: "Loading more recommended jobs" })).toBeTruthy();
+    await act(async () => answerNow());
+    await waitFor(() => expect(cards()).toHaveLength(20));
+    await scrollToEnd();
+    await waitFor(() => expect(cards()).toHaveLength(TOTAL));
+    expect(cards()).toEqual(list().map((job) => job.title));
+    expect(reachEnd).toHaveLength(0);
+    expect(await tab(/^Recommended \(25\)/)).toBeTruthy();
+  });
+
+  it("failed or offline: a message and 'Try again', never 'No jobs found' or (0)", async () => {
+    m.recommended.mockRejectedValue(new Error("boom"));
+    await open();
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByText("No jobs found")).toBeNull();
+    expect((await tab(/^Recommended/)).textContent).toBe("Recommended");
+    m.recommended.mockImplementation(async () => ({ result: [], total_count: 0 }));
+    fireEvent.click(retry);
+    expect(await screen.findByText("No jobs found")).toBeTruthy();
+    expect(screen.queryByText("Try adjusting your search or filters")).toBeNull();
+    cleanup();
+    sessionStorage.clear();
+    onlineManager.setOnline(false);
+    await open();
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("No jobs found")).toBeNull();
+  });
+
+  it("a failed next page keeps the list, does not loop, and can be retried", async () => {
+    await open();
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    await waitFor(() => expect(reachEnd).toHaveLength(1));
+    m.recommended.mockRejectedValueOnce(new Error("boom"));
+    await scrollToEnd();
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(cards()).toHaveLength(10);
+    expect(reachEnd).toHaveLength(0);
+    fireEvent.click(retry);
+    await waitFor(() => expect(cards()).toHaveLength(20));
+  });
+
+  it("search: from 2 letters, over all pages and fields; spaces are the full list", async () => {
+    await open();
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    const hint = () => screen.queryByText("Type at least 2 characters to search");
+    search("l");
+    expect(hint()).toBeTruthy();
+    expect(cards()).toHaveLength(10);
+    // Not on the first page: no "No jobs found" while the others are loading.
+    search("le");
+    expect(hint()).toBeNull();
+    expect(screen.queryByText("No jobs found")).toBeNull();
+    await waitFor(() => expect(cards()).toEqual(["Design job 0"]));
+    for (const text of ["ACME", " law ", "leeds"]) {
+      search(text);
+      expect(cards()).toEqual(["Design job 0"]);
+    }
+    expect(await tab(/^Recommended \(1\)/)).toBeTruthy();
+    search("   "); // the full list, 10 at a time
+    expect(cards()).toHaveLength(10);
+    expect(await tab(/^Recommended \(25\)/)).toBeTruthy();
+    search("nothing");
+    expect(await screen.findByText("No jobs found")).toBeTruthy();
+    expect(screen.getByText("Try adjusting your search or filters")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(cards()).toHaveLength(10);
+  });
+
+  it("filters by company and type, sorts, and Clear All undoes this tab only", async () => {
+    await open();
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    panel();
+    pick("Acme", "Full time", "Law");
+    await waitFor(() => expect(cards()).toEqual(["Design job 0"]));
+    expect(await tab(/^Recommended \(1\)/)).toBeTruthy();
+    pick("Acme", "Full time", "Law"); // off again
+    fireEvent.click(screen.getByRole("button", { name: /Sort/ }));
+    fireEvent.click(await screen.findByText("A to Z"));
+    await waitFor(() => expect(cards()).toHaveLength(TOTAL));
+    expect(cards()).toEqual([...cards()].sort((a, b) => a!.localeCompare(b!)));
+    search("audit");
+    expect(cards()).toHaveLength(12);
+    fireEvent.click(screen.getByRole("button", { name: "Clear All" }));
+    await waitFor(() => expect(cards()).toEqual(list().slice(0, 10).map((job) => job.title)));
+    expect(box().value).toBe("");
+    expect(screen.queryByRole("button", { name: "Clear All" })).toBeNull();
+  });
+
+  it("another tab ends the search but not the filter; Back from a job keeps both", async () => {
+    const queryClient = client();
+    const first = await open(queryClient);
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    panel();
+    pick("Law");
+    await waitFor(() => expect(cards()).toEqual(["Design job 0"]));
+    search("design");
+    first.unmount();
+    show(queryClient);
+    expect(box().value).toBe("design");
+    expect(cards()).toEqual(["Design job 0"]);
+
+    fireEvent.click(await tab(/^All Jobs/));
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    expect(listCalls().every((p) => !p.job_sector_id)).toBe(true);
+    fireEvent.click(await tab(/^Recommended/));
+    expect(box().value).toBe("");
+    await waitFor(() => expect(cards()).toEqual(["Design job 0"]));
+  });
+
+  it("save and unsave: bookmark, toast and Saved count, also for a job saved before", async () => {
+    onServer.add("j23");
+    await open();
+    await screen.findByText("Audit job 23");
+    const label = (title: string) => bookmark(title).getAttribute("aria-label");
+    expect(label("Audit job 23")).toBe("Remove from saved");
+    // By text: a search by role over all cards takes long on a busy machine.
+    const savedCount = (n: number) => screen.findByText(`Saved (${n})`, {}, { timeout: 5000 });
+    fireEvent.click(bookmark("Design job 24"));
+    await savedCount(2);
+    expect(toast.success).toHaveBeenLastCalledWith("Job saved successfully!");
+    await waitFor(() => expect((bookmark("Design job 24") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(bookmark("Design job 24"));
+    fireEvent.click(bookmark("Audit job 23"));
+    await savedCount(0);
+    expect(toast.success).toHaveBeenLastCalledWith("Job removed successfully!");
+    expect([label("Design job 24"), label("Audit job 23")]).toEqual(["Save job", "Save job"]);
+  });
+
+  it("A to Z shows no half-sorted list, and coming back asks for nothing but the first page", async () => {
+    await open();
+    await waitFor(() => expect(cards()).toHaveLength(10));
+    let answerNow = () => {};
+    const real = m.recommended.getMockImplementation()!;
+    m.recommended.mockImplementationOnce(async (p) => {
+      await new Promise<void>((done) => { answerNow = done; });
+      return real(p);
+    });
+    panel();
+    fireEvent.click(screen.getByRole("button", { name: /Sort/ }));
+    fireEvent.click(await screen.findByText("A to Z"));
+    await waitFor(() => expect(cards()).toHaveLength(0));
+    expect(screen.queryByText("No jobs found")).toBeNull();
+    await act(async () => answerNow());
+    await waitFor(() => expect(cards()).toHaveLength(TOTAL));
+    const sorted = cards();
+
+    fireEvent.click(await tab(/^All Jobs/));
+    await waitFor(() => expect(cards()[0]).toBe("Design job 0"));
+    m.recommended.mockClear();
+    fireEvent.click(await tab(/^Recommended/));
+    expect(cards()).toEqual(sorted);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(m.recommended.mock.calls.filter(([p]) => p.limit !== 3)).toEqual([[{ limit: 10, page: 1 }]]);
+  });
+
+  it("opening the tab shows suggestions that changed meanwhile", async () => {
+    show();
+    expect(await tab(/^Recommended \(25\)/)).toBeTruthy();
+    m.recommended.mockImplementation(async () => ({ result: [row(3)], total_count: 1 }));
+    fireEvent.click(await tab(/^Recommended/));
+    await waitFor(() => expect(cards()).toEqual(["Audit job 3"]));
+    expect(await tab(/^Recommended \(1\)/)).toBeTruthy();
+  });
+});
+
 describe("Jobs page, Saved tab", { timeout: 20_000 }, () => {
   const TYPES = ["Full-Time", "full_time", "Part time"];
   const LAST = 24;
@@ -565,14 +787,14 @@ describe("Jobs page, Saved tab", { timeout: 20_000 }, () => {
     search("  LEEDS ");
     expect(cards()).toEqual(["Design job 24"]);
     expect(query()).toBe("");
-    search("   ");
-    expect(cards()).toHaveLength(TOTAL);
+    search("   "); // the full list, 10 at a time
+    expect(cards()).toHaveLength(10);
     expect(await tab(/^Saved \(25\)/)).toBeTruthy();
     search("nothing");
     expect(await screen.findByText("No jobs found")).toBeTruthy();
     expect(await tab(/^Saved \(0\)/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
-    expect(cards()).toHaveLength(TOTAL);
+    expect(cards()).toHaveLength(10);
   });
 
   it("another tab ends the search but not the filter; Back from a job keeps both", async () => {
@@ -589,14 +811,13 @@ describe("Jobs page, Saved tab", { timeout: 20_000 }, () => {
     expect(cards()).toEqual(["Design job 24"]);
 
     fireEvent.click(await tab(/^All Jobs/));
-    // The other pages are not kept there, so nobody knows how many match.
-    await waitFor(async () => expect((await tab(/^Saved/)).textContent).toBe("Saved"));
+    expect(await tab(/^Saved \(1\)/)).toBeTruthy();
     fireEvent.click(await tab(/^Saved/));
     expect(box().value).toBe("");
     await waitFor(() => expect(cards()).toEqual(["Design job 24"]));
     expect(await tab(/^Saved \(1\)/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear All" }));
-    await waitFor(() => expect(cards()).toHaveLength(TOTAL));
+    await waitFor(() => expect(cards()).toHaveLength(10));
     expect(screen.queryByRole("button", { name: "Clear All" })).toBeNull();
   });
 
@@ -643,11 +864,12 @@ describe("Jobs page, Saved tab", { timeout: 20_000 }, () => {
     await waitFor(() => expect(m.saved).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 100));
     expect(m.saved.mock.calls).toEqual([[{ limit: 10, page: 1 }]]);
-    // Back on Saved the rest is loaded: once each.
+    // Not known now how many match. Back on Saved the whole list is one request.
+    expect((await tab(/^Saved/)).textContent).toBe("Saved");
     fireEvent.click(await tab(/^Saved/));
     await waitFor(() => expect(cards()).toEqual(["Design job 24"]));
     expect(await tab(/^Saved \(1\)/)).toBeTruthy();
-    expect(m.saved.mock.calls.slice(1).map(([p]) => p.page)).toEqual([1, 2, 3]);
+    expect(m.saved.mock.calls.filter(([p]) => p.limit === 100)).toHaveLength(1);
   });
 
   it("the last one unsaved: the empty state; a failed unsave keeps the card", async () => {
