@@ -13,6 +13,7 @@ import { useUserProfile, USER_PROFILE_QUERY_KEY } from "@/app/hooks/useUserProfi
 import { useAuth } from "@/context/AuthContext";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "react-toastify";
+import { notifyIfNetworkError } from "@/lib/offlineToast";
 import { addAISummary } from "@/services/ai_summary.services";
 import { shouldResumeAiSummaryDraft, readAiSummaryDraft } from "@/lib/aiSummaryDraft";
 import styles_ai from "../../moduleCss/ai_summary.module.css";
@@ -586,6 +587,10 @@ export default function SummaryCard() {
           return;
         }
         console.error("[addAISummary] Failed to save strength:", err);
+        if (notifyIfNetworkError(err)) {
+          setSummary(strength); // not saved — put the previous text back
+          return;
+        }
       }
       toast.success("Summary updated!");
     });

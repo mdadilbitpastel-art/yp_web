@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { IoCloseCircle } from 'react-icons/io5'
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 import { useQueryClient } from '@tanstack/react-query'
 import styles from '@/moduleCss/events.module.css'
 import { useTheme } from '@/context/ThemeContext'
@@ -107,7 +108,7 @@ const EventFreePaymentSection = ({
         return true
       }
 
-      toast.error(data?.message || 'Failed to register for event')
+      showRequestError(null, data?.message || 'Failed to register for event')
       return false
     } catch (error) {
       if (isUnauthenticatedError(error)) {
@@ -116,7 +117,7 @@ const EventFreePaymentSection = ({
       }
       const message =
         error instanceof Error ? error.message : 'Failed to register for event'
-      toast.error(message)
+      showRequestError(error, message)
       return false
     }
   }

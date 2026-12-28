@@ -32,6 +32,8 @@ import {
 } from '@/services/ai_summary.services'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
+import { getRequestErrorMessage, isBrowserOffline } from '@/lib/networkError'
+import { notifyIfNetworkError, notifyOffline } from '@/lib/offlineToast'
 import { useTheme } from '@/context/ThemeContext'
 import ConfirmModal from '@/components/commonUI/ConfirmModal'
 import { useAuthGate } from '@/app/hooks/useAuthGate'
@@ -1472,7 +1474,9 @@ export default function SummaryGeneratorModal ({
         // warning copy; anything else (image/blank/too-short/too-few-letters/
         // garbled, or the AI returning nothing) gets the gentler info copy.
         if (!prefillModeRef.current) {
-          if (parseReason === 'download_failed') {
+          if (isBrowserOffline()) {
+            notifyOffline()
+          } else if (parseReason === 'download_failed') {
             toast.warning(
               "Couldn't read your CV automatically. Let's answer the questions instead.",
             )
@@ -1672,10 +1676,11 @@ export default function SummaryGeneratorModal ({
       setPhase('chat')
       setHasError(true)
       setFailedAnswers(answersToUse)
-      const text =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Something went wrong while generating your profile. Hit Retry to try again.'
+      notifyIfNetworkError(err)
+      const text = getRequestErrorMessage(
+        err,
+        'Something went wrong while generating your profile. Hit Retry to try again.'
+      )
       setMessages(prev => [
         ...prev,
         {
@@ -1727,6 +1732,8 @@ export default function SummaryGeneratorModal ({
     } catch (err) {
       if (isUnauthenticatedError(err)) openGate('generate your AI summary')
       console.error('[addAISummary] Failed to save summary:', err)
+      // Not saved: keep the builder open with the result so it can be retried.
+      if (notifyIfNetworkError(err)) return
     }
 
     onSummaryGenerated({

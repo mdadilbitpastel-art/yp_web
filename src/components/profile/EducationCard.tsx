@@ -10,6 +10,7 @@ import {
   type FormField,
 } from "../modals/CustomModalForm";
 import { toast } from "react-toastify";
+import { showRequestError } from "@/lib/offlineToast";
 import { updateUserProfile } from "@/services/profile.services";
 import courseData from "@/data/courses.json";
 import DummyUniversity from "../../../public/images/DummyUniversity.png";
@@ -615,7 +616,7 @@ export default function EducationCard({
       } catch (err: any) {
         if (isUnauthenticatedError(err)) openGate("update your profile");
         else
-          toast.error(err?.message || "Failed to update education details!");
+          showRequestError(err, err?.message || "Failed to update education details!");
       } finally {
         setIsSubmitting(false);
       }
@@ -690,7 +691,7 @@ export default function EducationCard({
         setDeleteKey(null);
       } catch (err: any) {
         if (isUnauthenticatedError(err)) openGate("update your profile");
-        else toast.error(err?.message || "Failed to delete education!");
+        else showRequestError(err, err?.message || "Failed to delete education!");
       } finally {
         setDeleteLoading(false);
       }

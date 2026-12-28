@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'react-toastify'
+import { notifyIfNetworkError, showRequestError } from '@/lib/offlineToast'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import PeopleOutlinedIcon from '@mui/icons-material/PeopleOutlined'
 import AddIcon from '@mui/icons-material/Add'
@@ -467,6 +468,7 @@ const EventPaymentSection = ({
         openGate('apply a coupon')
         return
       }
+      if (notifyIfNetworkError(error)) return
       setCouponError(error.message || 'Failed to apply coupon')
       setAppliedCoupon(null)
     }
@@ -515,7 +517,7 @@ const EventPaymentSection = ({
           bookingId: booking_id
         })
       } else if (data.status === 'ERROR') {
-        toast.error(data.message || 'Failed to create booking')
+        showRequestError(null, data.message || 'Failed to create booking')
       }
     },
     onError: (error: Error) => {
@@ -523,7 +525,7 @@ const EventPaymentSection = ({
         openGate('book this event')
         return
       }
-      toast.error(error.message || 'Failed to create booking')
+      showRequestError(error, error.message || 'Failed to create booking')
     }
   })
 
@@ -540,7 +542,7 @@ const EventPaymentSection = ({
         queryClient.invalidateQueries({ queryKey: ['event-details'] })
         queryClient.invalidateQueries({ queryKey: ['my-bookings'] })
       } else {
-        toast.error(data.message || 'Failed to cancel booking')
+        showRequestError(null, data.message || 'Failed to cancel booking')
       }
     },
     onError: (error: Error) => {
@@ -548,7 +550,7 @@ const EventPaymentSection = ({
         openGate('cancel this booking')
         return
       }
-      toast.error(error.message || 'Failed to cancel booking')
+      showRequestError(error, error.message || 'Failed to cancel booking')
     }
   })
 
@@ -573,7 +575,8 @@ const EventPaymentSection = ({
         setAppliedCoupon(null)
         setCouponError(data.message || 'Coupon no longer valid')
       }
-    } catch {
+    } catch (error: unknown) {
+      notifyIfNetworkError(error)
       setAppliedCoupon(null)
       setCouponError('Failed to recalculate coupon')
     }
@@ -634,6 +637,7 @@ const EventPaymentSection = ({
             openGate('apply a coupon')
             return
           }
+          if (notifyIfNetworkError(error)) return
           setCouponError(
             error instanceof Error ? error.message : 'Failed to apply coupon'
           )
@@ -1343,7 +1347,7 @@ const EventPaymentSection = ({
                     }}
                     onError={msg => {
                       setIsPaymentProcessing(false)
-                      toast.error(msg)
+                      showRequestError(null, msg)
                       handlePaymentDismiss(stripePaymentData.bookingId)
                     }}
                     onCancel={() => {

@@ -11,6 +11,7 @@ import ConfirmModal from "../commonUI/ConfirmModal";
 import { blockUser } from "@/services/moderation.services";
 import { isUnauthenticatedError } from "@/lib/authError";
 import { toast } from "react-toastify";
+import { showRequestError } from "@/lib/offlineToast";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthGate } from "@/app/hooks/useAuthGate";
 
@@ -90,7 +91,7 @@ export default function ChatHeader ({ user }: Props) {
         if (isUnauthenticatedError(err)) {
           openGate("block this user")
         } else if (!/cannot block yourself/i.test(msg) && !/User is not blocked/i.test(msg)) {
-          toast.error(msg || "Action failed. Please try again.")
+          showRequestError(err, msg || "Action failed. Please try again.")
         }
       } finally {
         setBlockLoading(false)

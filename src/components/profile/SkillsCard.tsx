@@ -5,6 +5,7 @@ import styles from "../../moduleCss/profile.module.css";
 import { CustomModalForm, type FormField } from "../modals/CustomModalForm";
 import { updateUserProfile } from "@/services/profile.services";
 import { toast } from "react-toastify";
+import { showRequestError } from "@/lib/offlineToast";
 import { fetchSkills } from "@/services/options.services";
 import { useQuery } from "@tanstack/react-query";
 import { Option } from "../commonUI/Multiselect";
@@ -308,7 +309,7 @@ export default function SkillsCard({ skills, dob, onSkillsUpdated }: Props) {
         // otherwise resolves to { success: true, message, data }. Guard on the
         // success flag rather than the old (never-set) `status === "failed"`.
         if (!res || res.success === false) {
-          toast.error(res?.message || "Failed to update skills");
+          showRequestError(null, res?.message || "Failed to update skills");
           return;
         }
 
@@ -322,7 +323,7 @@ export default function SkillsCard({ skills, dob, onSkillsUpdated }: Props) {
         setOpenModal(null);
       } catch (error: any) {
         if (isUnauthenticatedError(error)) openGate("update your profile");
-        else toast.error(error.message || "Update failed!");
+        else showRequestError(error, error.message || "Update failed!");
       } finally {
         setIsSubmitting(false);
       }

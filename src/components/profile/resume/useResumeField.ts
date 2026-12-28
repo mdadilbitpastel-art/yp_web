@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { toast } from "react-toastify";
+import { getRequestErrorMessage } from "@/lib/networkError";
+import { showRequestError } from "@/lib/offlineToast";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUpdateProfile } from "@/app/hooks/useUpdateProfile";
 import { USER_PROFILE_QUERY_KEY } from "@/app/hooks/useUserProfile";
@@ -26,9 +28,6 @@ interface UseResumeFieldArgs {
   /** Optimistic cache write-through, mirrors the other profile cards. */
   onUpdated?: (patch: Record<string, unknown>) => void;
 }
-
-const errorMessage = (err: unknown, fallback: string): string =>
-  err instanceof Error && err.message ? err.message : fallback;
 
 /**
  * Owns the resume field's local state and the two profile-update calls
@@ -146,10 +145,10 @@ export function useResumeField({ user, onUpdated }: UseResumeFieldArgs) {
       resetTimer.current = setTimeout(() => setStatus("idle"), 2500);
     } catch (err) {
       // Preserve the local selection so the user can retry.
-      const message = errorMessage(err, "Failed to upload resume");
+      const message = getRequestErrorMessage(err, "Failed to upload resume");
       setStatus("error");
       setError(message);
-      toast.error(message);
+      showRequestError(err, message);
     }
   }, [selectedFile, user, updateProfile, queryClient]);
 
@@ -176,10 +175,10 @@ export function useResumeField({ user, onUpdated }: UseResumeFieldArgs) {
       onUpdated?.({ resume: null, resume_url: " " });
       toast.success("Resume removed");
     } catch (err) {
-      const message = errorMessage(err, "Failed to remove resume");
+      const message = getRequestErrorMessage(err, "Failed to remove resume");
       setStatus("error");
       setError(message);
-      toast.error(message);
+      showRequestError(err, message);
     }
   }, [selectedFile, savedFile, existingUrl, user, updateProfile, onUpdated, clearSelection, queryClient]);
 

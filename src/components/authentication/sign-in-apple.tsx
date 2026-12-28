@@ -8,6 +8,7 @@ import {
   writeSocialAuthIntent,
   type SocialAuthIntent
 } from '@/lib/socialAuthIntent'
+import { blockIfOffline, notifyIfNetworkError } from '@/lib/offlineToast'
 export default function SignInApple ({
   mode = 'signup'
 }: {
@@ -44,6 +45,7 @@ export default function SignInApple ({
   }, [])
 
   const handleSignIn = async () => {
+    if (blockIfOffline()) return
     try {
       setIsLoading(true)
 
@@ -59,6 +61,7 @@ export default function SignInApple ({
       clearLoading()
     } catch (error) {
       console.error('Sign in error:', error)
+      notifyIfNetworkError(error)
       setIsLoading(false)
       clearLoading()
     }

@@ -7,6 +7,7 @@ import { GraduationCap, MailIcon, Phone, MapPin, Calendar, Pencil } from 'lucide
 import styles from '../../moduleCss/profile.module.css'
 import { checkPhoneAvailability } from '@/services/profile.services'
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 import PhoneInputWithIP from '../commonUI/PhoneInputWithIP'
 import { DatePicker } from './DatePicker'
 import { DOB_MIN_DATE } from '@/lib/profileDateBounds'
@@ -330,11 +331,11 @@ export default function ProfileInfoCard ({
       try {
         const response = await checkPhoneAvailability(newPhone)
         if (response?.data?.available !== true) {
-          toast.error(response?.message || 'Phone number is already in use')
+          showRequestError(null, response?.message || 'Phone number is already in use')
           return
         }
       } catch (err: any) {
-        toast.error(err?.message || 'Failed to verify phone number')
+        showRequestError(err, err?.message || 'Failed to verify phone number')
         return
       }
     }
@@ -421,7 +422,7 @@ export default function ProfileInfoCard ({
 
       setOpenModal(null)
     } catch (error: any) {
-      toast.error(error.message || 'Update failed!')
+      showRequestError(error, error.message || 'Update failed!')
     } finally {
       setIsSubmitting(false)
     }

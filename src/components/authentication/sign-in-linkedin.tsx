@@ -8,6 +8,7 @@ import {
   writeSocialAuthIntent,
   type SocialAuthIntent,
 } from "@/lib/socialAuthIntent";
+import { blockIfOffline, notifyIfNetworkError } from "@/lib/offlineToast";
 export default function SignInLinkedin({
   mode = "signup",
 }: {
@@ -44,6 +45,7 @@ export default function SignInLinkedin({
   }, []);
 
   const handleClick = async () => {
+    if (blockIfOffline()) return;
     try {
       setIsLoading(true);
 
@@ -60,6 +62,7 @@ export default function SignInLinkedin({
       clearLoading();
     } catch (error) {
       console.error("Sign in error:", error);
+      notifyIfNetworkError(error);
       setIsLoading(false);
       clearLoading();
     }

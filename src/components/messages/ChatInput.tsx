@@ -5,6 +5,7 @@ import { Send, Plus, X, SendHorizontal } from 'lucide-react'
 import { sendMessage } from '@/services/messages.services'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 import styles from '../../moduleCss/messages.module.css'
 import { useTheme } from '@/context/ThemeContext'
 import { useAuthGate } from '@/app/hooks/useAuthGate'
@@ -114,7 +115,7 @@ export default function ChatInput ({ chatUserId }: Props) {
       if (isUnauthenticatedError(error)) {
         openGate('send a message')
       } else {
-        toast.error('Failed to send message')
+        showRequestError(error, 'Failed to send message')
       }
 
       // Remove the optimistic message on failure

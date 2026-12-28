@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 import { CustomModal } from '../modals/CustomModal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -96,7 +97,7 @@ export default function UpdateEmailModal ({
     try {
       const res = await sendUpdateEmailOtp(newEmail)
       if (res.status === 'ERROR') {
-        toast.error(res.message || 'Failed to send OTP. Please try again.')
+        showRequestError(null, res.message || 'Failed to send OTP. Please try again.')
         return
       }
       toast.success(res.message || 'OTP sent successfully')
@@ -104,7 +105,8 @@ export default function UpdateEmailModal ({
       setOtpSent(true)
       setResendTimer(RESEND_COOLDOWN)
     } catch (error) {
-      toast.error(
+      showRequestError(
+        error,
         error instanceof Error && error.message
           ? error.message
           : 'Failed to send OTP. Please try again.'
@@ -122,7 +124,7 @@ export default function UpdateEmailModal ({
     try {
       const res = await sendUpdateEmailOtp(email)
       if (res.status === 'ERROR') {
-        toast.error(res.message || 'Failed to resend OTP. Please try again.')
+        showRequestError(null, res.message || 'Failed to resend OTP. Please try again.')
         return
       }
       toast.success(res.message || 'OTP resent successfully')
@@ -131,7 +133,8 @@ export default function UpdateEmailModal ({
       // Inputs are disabled while resending, so focus after they re-enable
       setTimeout(() => focusOtpInput(0), 0)
     } catch (error) {
-      toast.error(
+      showRequestError(
+        error,
         error instanceof Error && error.message
           ? error.message
           : 'Failed to resend OTP. Please try again.'
@@ -206,7 +209,7 @@ export default function UpdateEmailModal ({
     try {
       const res = await verifyUpdateEmailOtp(email, otp)
       if (res.status === 'ERROR') {
-        toast.error(res.message || 'The OTP is invalid or has expired')
+        showRequestError(null, res.message || 'The OTP is invalid or has expired')
         return
       }
       toast.success(res.message || 'Email updated successfully')
@@ -214,7 +217,8 @@ export default function UpdateEmailModal ({
       resetForm()
       onOpenChange(false)
     } catch (error) {
-      toast.error(
+      showRequestError(
+        error,
         error instanceof Error && error.message
           ? error.message
           : 'Failed to verify OTP. Please try again.'

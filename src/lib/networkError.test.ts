@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { isBrowserOffline, isNetworkError, NO_INTERNET_MESSAGE } from './networkError'
+import { getRequestErrorMessage, isBrowserOffline, isNetworkError, NO_INTERNET_MESSAGE } from './networkError'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -31,7 +31,6 @@ describe('networkError', () => {
 
   it('does not treat other errors as network errors while online', () => {
     vi.stubGlobal('navigator', { onLine: true })
-    expect(isNetworkError(new Error('Failed to fetch'))).toBe(false) // not a TypeError
     expect(isNetworkError(new TypeError('x is not a function'))).toBe(false)
     expect(isNetworkError(null)).toBe(false)
     expect(isNetworkError('Failed to fetch')).toBe(false)
@@ -40,5 +39,21 @@ describe('networkError', () => {
   it('any error counts as a network error while the browser is offline', () => {
     vi.stubGlobal('navigator', { onLine: false })
     expect(isNetworkError(new Error('anything'))).toBe(true)
+  })
+
+  it('recognises the browser text re-wrapped in a plain Error, but not our own fallbacks', () => {
+    vi.stubGlobal('navigator', { onLine: true })
+    expect(isNetworkError(new Error('Failed to fetch'))).toBe(true)
+    expect(isNetworkError(new Error('Failed to fetch (api.example.com)'))).toBe(true)
+    expect(isNetworkError(new Error(NO_INTERNET_MESSAGE))).toBe(true)
+    expect(isNetworkError(new Error('Failed to fetch posts'))).toBe(false)
+    expect(isNetworkError(new Error('Network error'))).toBe(false) // BFF could not reach the backend
+  })
+
+  it('getRequestErrorMessage: no-internet text, own message, then fallback', () => {
+    vi.stubGlobal('navigator', { onLine: true })
+    expect(getRequestErrorMessage(new TypeError('Failed to fetch'), 'x')).toBe(NO_INTERNET_MESSAGE)
+    expect(getRequestErrorMessage(new Error('Too big'), 'x')).toBe('Too big')
+    expect(getRequestErrorMessage(null, 'x')).toBe('x')
   })
 })

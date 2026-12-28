@@ -2,7 +2,7 @@
 
 import { signIn } from 'next-auth/react'
 import { useState, useEffect, useRef } from 'react'
-import { toast } from 'react-toastify'
+import { blockIfOffline, notifyIfNetworkError } from '@/lib/offlineToast'
 import { useSearchParams } from 'next/navigation'
 import { readCallbackUrl } from '@/lib/callbackUrl'
 import {
@@ -45,6 +45,7 @@ export default function SignInGoogle ({
   }, [])
 
   const handleSignIn = async () => {
+    if (blockIfOffline()) return
     try {
       setIsLoading(true)
 
@@ -61,6 +62,7 @@ export default function SignInGoogle ({
       clearLoading()
     } catch (error) {
       console.error('Sign in error:', error)
+      notifyIfNetworkError(error)
       setIsLoading(false)
       clearLoading()
     }

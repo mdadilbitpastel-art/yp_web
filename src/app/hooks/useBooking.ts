@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 import { ensureValidToken } from '@/lib/tokenManager'
 import {
   checkSeatAvailability,
@@ -72,12 +73,12 @@ export function useBooking({ eventId, seatCount, appliedCouponCode }: UseBooking
       } else {
         const msg = res.message || 'Failed to create booking'
         setBookingError(msg)
-        toast.error(msg)
+        showRequestError(null, msg)
       }
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Something went wrong'
       setBookingError(msg)
-      toast.error(msg)
+      showRequestError(error, msg)
     } finally {
       setBookingLoading(false)
     }

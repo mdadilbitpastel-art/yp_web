@@ -9,6 +9,7 @@ import { updateUserProfile } from '@/services/profile.services'
 import { isContextualStatus, getCareerStatusNameById } from '@/helpers/careerStatus'
 import { useTheme, themePreferenceToApi } from '@/context/ThemeContext'
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 import { useAuthGate } from '@/app/hooks/useAuthGate'
 import { isUnauthenticatedError } from '@/lib/authError'
 import { type Education } from '@/app/hooks/useUserProfile'
@@ -105,7 +106,7 @@ export default function AboutCard({ about, dob, careerStatus, currentSituation, 
         setOpenModal(false)
       } catch (error: any) {
         if (isUnauthenticatedError(error)) openGate('update your profile')
-        else toast.error(error.message || 'Update failed')
+        else showRequestError(error, error.message || 'Update failed')
       } finally {
         setIsSubmitting(false)
       }
@@ -138,7 +139,7 @@ export default function AboutCard({ about, dob, careerStatus, currentSituation, 
         setOpenJourneyModal(false)
       } catch (error: any) {
         if (isUnauthenticatedError(error)) openGate('update your profile')
-        else toast.error(error.message || 'Update failed')
+        else showRequestError(error, error.message || 'Update failed')
       } finally {
         setIsJourneySubmitting(false)
       }

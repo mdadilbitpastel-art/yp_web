@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
+import { showRequestError } from "@/lib/offlineToast";
 import { cvFileName, drawCvPdf, isCvEmpty, type CvData } from "./pdfFormatter";
 
 export type PdfStatus = "idle" | "generating" | "success" | "error";
@@ -86,7 +87,7 @@ export function useGeneratePdf() {
       } catch (err) {
         console.error("[useGeneratePdf] PDF generation failed:", err);
         setStatus("error");
-        toast.error("Couldn't generate the PDF. Please try again.");
+        showRequestError(err, "Couldn't generate the PDF. Please try again.");
       } finally {
         scheduleReset();
       }

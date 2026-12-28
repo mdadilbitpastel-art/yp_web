@@ -36,6 +36,7 @@ import {
 import { ensureValidToken } from '@/lib/tokenManager'
 import { useAuthGate } from '@/app/hooks/useAuthGate'
 import { toast } from 'react-toastify'
+import { showRequestError } from '@/lib/offlineToast'
 import LogOutModal from '@/components/commonUI/LogOutModal'
 import { useState, useEffect, useRef } from 'react'
 import styles2 from '@/moduleCss/connection.module.css'
@@ -148,7 +149,7 @@ export default function UserProfilePage () {
     onError: (error) => {
       patchProfileCache({ connected: null, connection_role: null })
       if (isUnauthenticatedError(error)) openGate('send a connection request')
-      else toast.error('Failed to send connection request')
+      else showRequestError(error, 'Failed to send connection request')
     },
     onSuccess: () => {
       toast.success('Connection request sent successfully')
@@ -166,7 +167,7 @@ export default function UserProfilePage () {
     onMutate: () => setActiveActionId('withdraw'),
     onError: (error) => {
       if (isUnauthenticatedError(error)) openGate('remove this connection')
-      else toast.error('Failed to withdraw connection request')
+      else showRequestError(error, 'Failed to withdraw connection request')
     },
     onSuccess: () => {
       toast.success('Connection withdrawn successfully')
@@ -184,7 +185,7 @@ export default function UserProfilePage () {
     onMutate: () => setActiveActionId('accept'),
     onError: (error) => {
       if (isUnauthenticatedError(error)) openGate('accept this request')
-      else toast.error('Failed to accept connection')
+      else showRequestError(error, 'Failed to accept connection')
     },
     onSuccess: () => {
       toast.success('Connection accepted successfully')
@@ -202,7 +203,7 @@ export default function UserProfilePage () {
     onMutate: () => setActiveActionId('decline'),
     onError: (error) => {
       if (isUnauthenticatedError(error)) openGate('decline this request')
-      else toast.error('Failed to decline connection')
+      else showRequestError(error, 'Failed to decline connection')
     },
     onSuccess: () => {
       toast.success('Connection declined')
@@ -220,7 +221,7 @@ export default function UserProfilePage () {
     onMutate: () => setActiveActionId('remove'),
     onError: (error) => {
       if (isUnauthenticatedError(error)) openGate('remove this connection')
-      else toast.error('Failed to remove connection')
+      else showRequestError(error, 'Failed to remove connection')
     },
     onSuccess: () => {
       toast.success('Connection removed')
@@ -334,7 +335,7 @@ export default function UserProfilePage () {
       if (isUnauthenticatedError(err)) {
         openGate("block this user")
       } else if (!/cannot block yourself/i.test(msg) && !/User is not blocked/i.test(msg)) {
-        toast.error(msg || "Action failed. Please try again.")
+        showRequestError(err, msg || "Action failed. Please try again.")
       }
       setBlockDialogOpen(false)
     } finally {

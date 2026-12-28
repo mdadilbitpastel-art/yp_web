@@ -110,7 +110,7 @@ describe('SignUp — offline submit (Issue 3)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(toast.error).toHaveBeenCalledWith(NO_INTERNET_MESSAGE)
+    expect(toast.error).toHaveBeenCalledWith(NO_INTERNET_MESSAGE, expect.anything())
     expect(toast.error).not.toHaveBeenCalledWith('Failed to fetch')
     expectFormIntact()
   })
@@ -123,7 +123,7 @@ describe('SignUp — offline submit (Issue 3)', () => {
     fillForm()
     fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(NO_INTERNET_MESSAGE))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(NO_INTERNET_MESSAGE, expect.anything()))
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expectFormIntact()
     // Button is usable again for a retry once the request has failed.
@@ -140,7 +140,7 @@ describe('SignUp — offline submit (Issue 3)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Something else'))
-    expect(toast.error).not.toHaveBeenCalledWith(NO_INTERNET_MESSAGE)
+    expect(toast.error).not.toHaveBeenCalledWith(NO_INTERNET_MESSAGE, expect.anything())
   })
 })
 

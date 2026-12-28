@@ -7,6 +7,7 @@ import { useRef, useState, useEffect } from "react";
 import { getCroppedImage } from "@/helpers/getCroppedImage";
 import { uploadProfileImage } from "@/services/profile.services";
 import { toast } from "react-toastify";
+import { showRequestError } from "@/lib/offlineToast";
 import QRCode from "react-qr-code";
 import { useQueryClient } from "@tanstack/react-query";
 import Avatar from "../commonUI/Avatar";
@@ -126,7 +127,7 @@ export default function ProfileImageCard({
         if (isUnauthenticatedError(error)) {
           openGate("change your profile photo");
         } else {
-          toast.error(error?.message || "Upload failed!");
+          showRequestError(error, error?.message || "Upload failed!");
         }
       } finally {
         setLoading(false);
@@ -166,7 +167,7 @@ export default function ProfileImageCard({
       if (isUnauthenticatedError(error)) {
         openGate("change your profile photo");
       } else {
-        toast.error(error?.message || "Failed to remove photo!");
+        showRequestError(error, error?.message || "Failed to remove photo!");
       }
     } finally {
       setRemoveLoading(false);

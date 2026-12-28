@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { X } from "lucide-react";
 import { toast } from "react-toastify";
+import { showRequestError } from "@/lib/offlineToast";
 import { useTheme } from "@/context/ThemeContext";
 import {
   REPORT_REASONS,
@@ -87,7 +88,7 @@ export default function ReportDialog({
         onClose();
         return;
       }
-      toast.error(msg || "Failed to submit report. Please try again.");
+      showRequestError(err, msg || "Failed to submit report. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
