@@ -101,6 +101,8 @@ it.each([
   m.query = query;
   render(<Page />);
   expect(m.replace).toHaveBeenCalledWith(start);
+  // Visible until the other page has loaded: "your" is not repeated.
+  expect(document.body.textContent).toContain("sent on your contact for verification");
 });
 
 it("Reset Password: a refused resend shows the backend's reason and can be retried", async () => {

@@ -72,7 +72,8 @@ export default function OtpVerificationPage() {
   }, [resendTimer]);
 
   // Final masked contact info
-  let maskedContact = "your contact";
+  // Read as "sent on your <contact>".
+  let maskedContact = "contact";
 
   if (contact?.email) {
     maskedContact = maskEmail(contact.email);

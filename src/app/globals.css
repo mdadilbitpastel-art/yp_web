@@ -1884,6 +1884,12 @@ select {
   color: #040F1F;
 }
 
+/* Field errors on the log in, sign up and password pages: red-500 is only
+   3.8:1 on the light card, WCAG AA needs 4.5:1. Dark theme keeps red-500. */
+:root:not(.dark) .content-signup-card:not(.onboarding-card) p.text-red-500 {
+  color: #b91c1c;
+}
+
 :root:not(.dark) .form-input-custom .absolute.right-3,
 :root:not(.dark) .form-input-custom .absolute.right-10 {
   color: #040F1F;

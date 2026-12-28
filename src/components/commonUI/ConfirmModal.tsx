@@ -245,8 +245,10 @@ export default function ConfirmModal ({
 
           {/* Message */}
           <p
-            className='text-gray-400 text-sm text-center mb-6'
-            style={isLight ? { color: '#888888' } : {}}
+            // Light: #4A5568 on the white pop-up = 7.5:1 (WCAG AA needs 4.5:1).
+            // Without `text-gray-400`, which globals.css forces to #888888 there.
+            className={`${isLight ? '' : 'text-gray-400 '}text-sm text-center mb-6`}
+            style={isLight ? { color: '#4A5568' } : {}}
           >
             {message}
           </p>

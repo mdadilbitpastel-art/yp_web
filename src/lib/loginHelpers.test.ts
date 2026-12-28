@@ -78,7 +78,7 @@ describe("mask", () => {
     ["ann@example.com", "a**.com"],
     ["ab@example.info", "a*.info"],
     ["a@example.com", "a.com"],
-    ["not-an-email", "your contact"],
+    ["not-an-email", "contact"],
   ])("maskEmail(%s) -> %s", (email, masked) => expect(maskEmail(email)).toBe(masked));
 
   it("maskPhone keeps the last 4 digits", () => expect(maskPhone("+441234567890")).toBe("****7890"));

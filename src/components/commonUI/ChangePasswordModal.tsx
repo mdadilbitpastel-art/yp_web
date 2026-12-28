@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "react-toastify";
+import { showRequestError } from "@/lib/offlineToast";
 import { useSession } from "next-auth/react";
 import { Eye, EyeOff, Info } from "lucide-react";
 import { CustomModal } from "../modals/CustomModal";
@@ -141,7 +142,8 @@ export default function ChangePasswordModal({ open, onOpenChange }: Props) {
     try {
       const res = await updatePassword(currentPassword, newPassword);
       if (res.status === "ERROR") {
-        toast.error(
+        showRequestError(
+          null,
           res.message || "Failed to update password. Please try again.",
         );
         return;
@@ -150,7 +152,8 @@ export default function ChangePasswordModal({ open, onOpenChange }: Props) {
       reset();
       onOpenChange(false);
     } catch (error) {
-      toast.error(
+      showRequestError(
+        error,
         error instanceof Error && error.message
           ? error.message
           : "Failed to update password. Please try again.",
@@ -231,7 +234,7 @@ export default function ChangePasswordModal({ open, onOpenChange }: Props) {
           {visible[key] ? <Eye size={18} /> : <EyeOff size={18} />}
         </button>
       </div>
-      {error && <p className="!text-red-500 text-sm">{error}</p>}
+      {error && <p className="!text-red-700 dark:!text-red-500 text-sm">{error}</p>}
     </div>
   );
 

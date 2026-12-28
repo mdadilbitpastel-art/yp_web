@@ -4,7 +4,7 @@
 
 export function maskEmail(email: string): string {
   const at = email.lastIndexOf("@");
-  if (at < 1) return "your contact";
+  if (at < 1) return "contact"; // read as "sent on your contact"
   const name = email.slice(0, at);
   const domain = email.slice(at + 1);
   const dot = domain.lastIndexOf(".");

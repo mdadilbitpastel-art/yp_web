@@ -66,7 +66,8 @@ export default function ResetPassword() {
   const router = useRouter();
   const contact = usePendingContact("reset", "/auth/forgot-password");
 
-  let maskedContact = "your contact";
+  // Read as "sent on your <contact>".
+  let maskedContact = "contact";
 
   if (contact?.email) {
     maskedContact = maskEmail(contact.email);
