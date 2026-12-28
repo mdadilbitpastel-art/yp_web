@@ -15,10 +15,20 @@ import jobstyles from '@/moduleCss/jobs.module.css'
 import {
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient
 } from '@tanstack/react-query'
-import { fetchCompaniesList, followCompany, fetchFollowings } from '@/services/company.services'
+import { followCompany, fetchFollowings } from '@/services/company.services'
+import {
+  COMPANIES_LIST_KEY,
+  COMPANIES_PAGE_SIZE,
+  companySummary,
+  fetchCompaniesPage,
+  refreshAfterFollow,
+  setCachedFollowStatus,
+  uniqueCompanies,
+} from '@/lib/companyList'
 import { useAuthGate } from '@/app/hooks/useAuthGate'
 import { isUnauthenticatedError } from '@/lib/authError'
 import { useHasSession } from '@/app/hooks/useHasSession'
@@ -27,11 +37,15 @@ import SortByPills, { DEFAULT_SORT_GROUPS } from '../commonUI/SortByPills'
 import FilterSortTrigger from '../commonUI/FilterSortTrigger'
 import FilterSortModal, { FilterSection } from '../commonUI/FilterSortModal'
 import { useRef, useEffect, useState, useMemo, useCallback } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useListingPreserve } from '@/app/hooks/useListingPreserve'
 import { useListingState } from '@/app/hooks/useListingState'
 import LogOutModal from '../commonUI/LogOutModal'
 import { toast } from 'react-toastify'
+import { blockIfOffline, showRequestError } from '@/lib/offlineToast'
+import { getRequestErrorMessage } from '@/lib/networkError'
+import LoadMoreError from '../home/LoadMoreError'
 import { ensureValidToken } from '@/lib/tokenManager'
 import { de } from 'date-fns/locale'
 import Avatar from '../commonUI/Avatar'
@@ -47,12 +61,23 @@ type TabType = 'all' | 'following'
 // Minimum 2 characters (ignoring spaces) before a search applies, on both
 // tabs (matches the mobile app). A shorter term counts as "no search", so the
 // query, Following filter, counts and empty states all see the full list.
-const minSearch = (text: string) => (text.trim().length >= 2 ? text : '')
+// Outer spaces are dropped: the backend takes them as part of the name.
+const minSearch = (text: string) => {
+  const term = text.trim()
+  return term.length >= 2 ? term : ''
+}
+
+const FOLLOW_MUTATION_KEY = ['follow-company']
+type FollowVariables = { companyId: string; wasFollowing: boolean }
 
 const CompaniesList = () => {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { saveBeforeNavigate, setScrollContainer } = useListingPreserve('company-list')
+  const { saveBeforeNavigate, setScrollContainer } = useListingPreserve(
+    'company-list',
+    // A reload starts at the top, like the tab, search and filters do.
+    { resetOnReload: true },
+  )
 
   // Persist listing UI state (tab, search, industries) so back-navigation
   // from /company/<id> restores the user's prior view without a refetch.
@@ -214,11 +239,6 @@ const CompaniesList = () => {
   // Empty-state block sized to fit the window (no scroll on an empty page).
   const fitEmptyRef = useFitEmptyState<HTMLDivElement>()
 
-  const arrayToCommaSeparatedString = (arr: string[]): string | undefined => {
-    if (!arr || arr.length === 0) return undefined
-    return arr.join(', ')
-  }
-
   /* ---------------- FILTER LIST QUERY ---------------- */
   const { data: filterListData } = useQuery({
     queryKey: ['filter-list'],
@@ -228,13 +248,9 @@ const CompaniesList = () => {
   })
 
   /* ---------------- ALL COMPANIES QUERY ---------------- */
-  // Single source of truth for this key. `setQueryData`/`getQueryData` match
-  // EXACTLY (unlike cancel/invalidate, which match by prefix), so a key that
-  // drifts even by one element writes to a cache entry nothing renders — which
-  // is what silently broke the optimistic follow update.
   const companiesListKey = useMemo(
     () => [
-      'companies-list',
+      ...COMPANIES_LIST_KEY,
       allDebouncedSearch,
       allFilters.selectedIndustries,
       allFilters.sortBy,
@@ -247,52 +263,53 @@ const CompaniesList = () => {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
+    isPaused: companiesPaused,
     isLoading: companiesLoading,
-    isError: companiesError
+    isError: companiesRequestFailed,
+    error: companiesError,
   } = useInfiniteQuery({
     queryKey: companiesListKey,
-    queryFn: ({ pageParam = 1 }) =>
-      fetchCompaniesList({
-        page: pageParam,
-        limit: 10,
-        search_text: allDebouncedSearch,
-        industry_id: arrayToCommaSeparatedString(allFilters.selectedIndustries),
-        sort_by: allFilters.sortBy,
-      }),
+    queryFn: ({ pageParam, signal }) =>
+      fetchCompaniesPage(
+        queryClient,
+        {
+          search: allDebouncedSearch,
+          industryIds: allFilters.selectedIndustries,
+          sortBy: allFilters.sortBy,
+        },
+        pageParam,
+        signal,
+      ),
     getNextPageParam: (lastPage, allPages) => {
       const currentPage = allPages.length
       const totalCount = lastPage?.total_count || 0
-      const totalPages = Math.ceil(totalCount / 10)
+      const totalPages = Math.ceil(totalCount / COMPANIES_PAGE_SIZE)
 
       return currentPage < totalPages ? currentPage + 1 : undefined
     },
     initialPageParam: 1
   })
 
-  // The backend ignores `sort_by` on the companies list (same quirk as jobs),
-  // so sort the loaded pages client-side — mirroring the Following tab — to make
-  // A-to-Z / Z-to-A actually work. (recently_added matches the backend default.)
-  const companies = useMemo(() => {
-    const flat = data?.pages.flatMap(page => page?.result || []) || []
-    if (allFilters.sortBy === 'a_to_z') {
-      return [...flat].sort((a, b) =>
-        (a.name || '').localeCompare(b.name || ''),
-      )
-    }
-    if (allFilters.sortBy === 'z_to_a') {
-      return [...flat].sort((a, b) =>
-        (b.name || '').localeCompare(a.name || ''),
-      )
-    }
-    if (allFilters.sortBy === 'recently_added') {
-      return [...flat].sort((a, b) => {
-        const ad = new Date(a.created_at || 0).getTime()
-        const bd = new Date(b.created_at || 0).getTime()
-        return bd - ad
-      })
-    }
-    return flat
-  }, [data, allFilters.sortBy])
+  // Pages arrive in their final order: sorting them again here would move
+  // companies the user has already scrolled past.
+  const companies = useMemo(
+    () => uniqueCompanies(data?.pages.flatMap(page => page.result) ?? []),
+    [data],
+  )
+
+  // Asked for a name order, but too many companies to sort: say so.
+  const sortNotApplied = activeTab === 'all' && Boolean(data?.pages[0]?.unsorted)
+
+  // Offline, React Query pauses a request instead of failing it.
+  const companiesFailed = !data && (companiesRequestFailed || companiesPaused)
+  // (A paused request does not count as `isFetchingNextPage`.)
+  const nextPagePaused = Boolean(data) && companiesPaused
+  const nextPageFailed =
+    nextPagePaused || (isFetchNextPageError && !isFetchingNextPage)
+  const loadNextPage = () => {
+    if (!blockIfOffline()) void fetchNextPage()
+  }
 
   /* ---------------- SCROLL RESTORATION ---------------- */
   const navigateToCompany = useCallback(
@@ -311,7 +328,8 @@ const CompaniesList = () => {
   const {
     data: followingsRawData,
     isLoading: followingsLoading,
-    isError: followingsError
+    isError: followingsRequestFailed,
+    isPaused: followingsPaused,
   } = useQuery({
     queryKey: ['followings-all'],
     queryFn: () => fetchFollowings({ page: 1, limit: 10000 }),
@@ -325,8 +343,11 @@ const CompaniesList = () => {
     staleTime: 1000 * 60 * 5,
   })
 
+  const followingsFailed =
+    !followingsRawData && (followingsRequestFailed || followingsPaused)
+
   /* ---------------- FOLLOWINGS COUNT (sidebar; logged-in only) ---------------- */
-  const { data: followingsCountData } = useQuery({
+  const { data: followingsCountData, isLoading: followingsCountLoading } = useQuery({
     queryKey: ['followings-count'],
     queryFn: () => fetchFollowings({ page: 1, limit: 1 }),
     enabled: hasSession === true,
@@ -440,55 +461,25 @@ const CompaniesList = () => {
   // state) rather than re-derived by scanning the cache — that scan used the
   // active-tab filter values against the All-tab key and never matched, so it
   // reported "not following" for every call.
+  //
+  // Several companies can be followed at the same time. Each call changes only
+  // its own row, also when it is undone, and anything is read again only after
+  // the last one: an earlier read would bring back the old state of the others.
+  const anyFollowFailed = useRef(false)
   const followMutation = useMutation({
-    mutationFn: async ({ companyId }: { companyId: string; wasFollowing: boolean }) => {
+    mutationKey: FOLLOW_MUTATION_KEY,
+    mutationFn: async ({ companyId }: FollowVariables) => {
       await ensureValidToken()
       return followCompany({ company_id: companyId })
     },
     onMutate: async ({ companyId, wasFollowing }) => {
-      await queryClient.cancelQueries({ queryKey: companiesListKey })
+      await queryClient.cancelQueries({ queryKey: COMPANIES_LIST_KEY })
       await queryClient.cancelQueries({ queryKey: ['followings-all'] })
-
-      const previousData = queryClient.getQueryData(companiesListKey)
-      const previousFollowings = queryClient.getQueryData(['followings-all'])
-
-      // All tab — flip the row inside the paginated cache.
-      queryClient.setQueryData(companiesListKey, (old: any) => {
-        if (!old) return old
-
-        return {
-          ...old,
-          pages: old.pages.map((page: any) => ({
-            ...page,
-            result: page.result.map((company: any) =>
-              company.id === companyId
-                ? { ...company, follow_status: !wasFollowing }
-                : company
-            )
-          }))
-        }
-      })
-
-      // Following tab reads a different cache entry, so mirror the flip there
-      // too or the same row would keep showing the stale label.
-      queryClient.setQueryData(['followings-all'], (old: any) => {
-        if (!old?.result) return old
-        return {
-          ...old,
-          result: old.result.map((company: any) =>
-            company.id === companyId
-              ? { ...company, follow_status: !wasFollowing }
-              : company
-          ),
-        }
-      })
-
-      return { previousData, previousFollowings, wasFollowing }
+      setCachedFollowStatus(queryClient, companyId, !wasFollowing)
     },
 
-    onSuccess: (_data, _vars, context) => {
+    onSuccess: (_data, { wasFollowing }) => {
       // Only update the Following count after the API confirms success.
-      const wasFollowing = context?.wasFollowing
       queryClient.setQueryData(['followings-count'], (old: any) => {
         if (!old) return old
         const delta = wasFollowing ? -1 : 1
@@ -503,26 +494,28 @@ const CompaniesList = () => {
       )
     },
 
-    onError: (error, _vars, context) => {
+    onError: (error, { companyId, wasFollowing }) => {
+      anyFollowFailed.current = true
+      setCachedFollowStatus(queryClient, companyId, wasFollowing)
       if (isUnauthenticatedError(error)) openGate('follow this company')
-      else toast.error('Failed to update follow status')
-
-      // Roll back to the snapshots taken in onMutate. These previously wrote to
-      // a bare ['companies-list'] key, which matches nothing.
-      if (context?.previousData !== undefined) {
-        queryClient.setQueryData(companiesListKey, context.previousData)
-      }
-      if (context?.previousFollowings !== undefined) {
-        queryClient.setQueryData(['followings-all'], context.previousFollowings)
-      }
+      else showRequestError(error, 'Failed to update follow status')
     },
-
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: companiesListKey })
+      // This call still counts as running here.
+      if (queryClient.isMutating({ mutationKey: FOLLOW_MUTATION_KEY }) > 1) return
+      refreshAfterFollow(queryClient, anyFollowFailed.current)
+      anyFollowFailed.current = false
       queryClient.invalidateQueries({ queryKey: ['followings-all'] })
       queryClient.invalidateQueries({ queryKey: ['followings-count'] })
     }
   })
+
+  const pendingFollows = useMutationState({
+    filters: { mutationKey: FOLLOW_MUTATION_KEY, status: 'pending' },
+    select: mutation => mutation.state.variables as FollowVariables,
+  })
+  const pendingFollow = (companyId: string) =>
+    pendingFollows.find(follow => follow.companyId === companyId)
 
   // Follow / Unfollow Click Handler
   const { ensureAuthed, openGate, gateModal: authGateModal } = useAuthGate()
@@ -541,7 +534,17 @@ const CompaniesList = () => {
         // setShowUnfollowModal(true)
         return
       } else {
-        followMutation.mutate({ companyId, wasFollowing: false })
+        // The endpoint is a toggle: a second click that lands before the button
+        // is disabled would unfollow again.
+        const alreadySent = queryClient.isMutating({
+          mutationKey: FOLLOW_MUTATION_KEY,
+          predicate: mutation =>
+            (mutation.state.variables as FollowVariables | undefined)
+              ?.companyId === companyId,
+        })
+        if (alreadySent === 0) {
+          followMutation.mutate({ companyId, wasFollowing: false })
+        }
       }
     })
   }
@@ -560,31 +563,31 @@ const CompaniesList = () => {
     setCompanyToUnfollow(null)
   }
 
-  const isFollowPending = (companyId: string) =>
-    followMutation.isPending && followMutation.variables?.companyId === companyId
-
-  // Infinite Scroll Observer (All Companies tab only)
+  // Infinite Scroll Observer (All Companies tab only). Re-created after every
+  // page, so pages keep loading until the column is full. After a failure the
+  // user decides to retry.
   useEffect(() => {
-    if (!observerRef.current) return
+    const target = observerRef.current
+    if (
+      !target ||
+      activeTab !== 'all' ||
+      !hasNextPage ||
+      isFetchingNextPage ||
+      isFetchNextPageError ||
+      companiesPaused
+    ) {
+      return
+    }
 
     const observer = new IntersectionObserver(
       entries => {
-        if (entries[0].isIntersecting) {
-          if (activeTab === 'all' && hasNextPage && !isFetchingNextPage) {
-            fetchNextPage()
-          }
-        }
+        if (entries[0].isIntersecting) void fetchNextPage()
       },
       { threshold: 0.1 }
     )
-
-    const current = observerRef.current
-    observer.observe(current)
-
-    return () => {
-      if (current) observer.unobserve(current)
-    }
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, activeTab])
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, companiesPaused, fetchNextPage, activeTab])
 
   const handleTabChange = (tab: TabType) => {
     // Each tab keeps its OWN search + industry filter + sort (stored per-tab in
@@ -602,7 +605,6 @@ const CompaniesList = () => {
     }
   }
 
-  const totalCount = data?.pages?.[0]?.total_count || 0
   // Prefer the always-on count query so the badge updates after follow/unfollow
   // even when the Following tab's list query is disabled (and therefore won't
   // auto-refetch on invalidation).
@@ -628,25 +630,6 @@ const CompaniesList = () => {
 
   const companiesToRender = activeTab === 'following' ? followingCompanies : companies
 
-  const sliceWords = (text: string, limit = 7) =>
-    text.split(' ').slice(0, limit).join(' ')
-
-  // Company descriptions come from a rich-text field, so they can carry HTML
-  // tags and entities (e.g. "S&amp;W"). Turn them into plain readable text.
-  const toPlainText = (html: string) =>
-    html
-      .replace(/<[^>]*>/g, ' ')
-      .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-      .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
-      .replace(/&nbsp;/gi, ' ')
-      .replace(/&quot;/gi, '"')
-      .replace(/&apos;/gi, "'")
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>')
-      .replace(/&amp;/gi, '&')
-      .replace(/\s+/g, ' ')
-      .trim()
-
   return (
     <>
       <div className='container mx-auto px-4'>
@@ -660,7 +643,7 @@ const CompaniesList = () => {
                 <ProfileCardsmall />
 
                 <div className={Jobstyle.side_job_navigation}>
-                  {companiesLoading || followingsLoading ? (
+                  {companiesLoading || followingsLoading || followingsCountLoading ? (
                     <>
                       <div style={{ width: '50%', height: 14, borderRadius: 6, background: isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)', animation: 'sidebarPulse 1.5s ease-in-out infinite' }} />
                       <div style={{ width: '60%', height: 14, borderRadius: 6, background: isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)', animation: 'sidebarPulse 1.5s ease-in-out infinite' }} />
@@ -738,7 +721,7 @@ const CompaniesList = () => {
                           placeholder='Search'
                           value={searchText}
                           onChange={e => setSearchText(e.target.value)}
-                          className={styleSheet.search_panel}
+                          className={`${styleSheet.search_panel} focus-visible:ring-2 focus-visible:ring-[#20BDFF]`}
                         />
 
                         {searchText && (
@@ -751,15 +734,38 @@ const CompaniesList = () => {
                             <X className='w-4 h-4 cursor-pointer mt-[-3px]' />
                           </button>
                         )}
-                        <span
-                          className={styleSheet.search_panel_filter_icon}
+                        <button
+                          type='button'
+                          className={`${styleSheet.search_panel_filter_icon} rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#20BDFF]`}
                           onClick={() => setIsFilterOpen(!isFilterOpen)}
+                          aria-expanded={isFilterOpen}
+                          aria-label={
+                            tabHasFilter(activeTab)
+                              ? 'Filter and sort (applied)'
+                              : 'Filter and sort'
+                          }
                         >
 {/* <svg xmlns="http://www.w3.org/2000/svg" height={20} width={20} viewBox="0 0 640 640"><path d="M182.6 105.4C170.1 92.9 149.8 92.9 137.3 105.4L41.3 201.4C28.8 213.9 28.8 234.2 41.3 246.7C53.8 259.2 74.1 259.2 86.6 246.7L128 205.3L128 512C128 529.7 142.3 544 160 544C177.7 544 192 529.7 192 512L192 205.3L233.4 246.7C245.9 259.2 266.2 259.2 278.7 246.7C291.2 234.2 291.2 213.9 278.7 201.4L182.7 105.4zM352 544L384 544C401.7 544 416 529.7 416 512C416 494.3 401.7 480 384 480L352 480C334.3 480 320 494.3 320 512C320 529.7 334.3 544 352 544zM352 416L448 416C465.7 416 480 401.7 480 384C480 366.3 465.7 352 448 352L352 352C334.3 352 320 366.3 320 384C320 401.7 334.3 416 352 416zM352 288L512 288C529.7 288 544 273.7 544 256C544 238.3 529.7 224 512 224L352 224C334.3 224 320 238.3 320 256C320 273.7 334.3 288 352 288zM352 160L576 160C593.7 160 608 145.7 608 128C608 110.3 593.7 96 576 96L352 96C334.3 96 320 110.3 320 128C320 145.7 334.3 160 352 160z" /></svg> */}
 
                         <svg xmlns="http://www.w3.org/2000/svg" height={20} width={20} viewBox="0 0 640 640"  style={{transform: "rotate(180deg)", fill: isLight? "#000": "#fff"}} ><path d="M352 96C334.3 96 320 110.3 320 128C320 145.7 334.3 160 352 160L384 160C401.7 160 416 145.7 416 128C416 110.3 401.7 96 384 96L352 96zM352 224C334.3 224 320 238.3 320 256C320 273.7 334.3 288 352 288L448 288C465.7 288 480 273.7 480 256C480 238.3 465.7 224 448 224L352 224zM352 352C334.3 352 320 366.3 320 384C320 401.7 334.3 416 352 416L512 416C529.7 416 544 401.7 544 384C544 366.3 529.7 352 512 352L352 352zM352 480C334.3 480 320 494.3 320 512C320 529.7 334.3 544 352 544L576 544C593.7 544 608 529.7 608 512C608 494.3 593.7 480 576 480L352 480zM182.6 105.4C170.1 92.9 149.8 92.9 137.3 105.4L41.3 201.4C28.8 213.9 28.8 234.2 41.3 246.7C53.8 259.2 74.1 259.2 86.6 246.7L128 205.3L128 512C128 529.7 142.3 544 160 544C177.7 544 192 529.7 192 512L192 205.3L233.4 246.7C245.9 259.2 266.2 259.2 278.7 246.7C291.2 234.2 291.2 213.9 278.7 201.4L182.7 105.4z" /></svg>
+                        {/* The panel is hidden but still narrows / sorts the list. */}
+                        {!isFilterOpen && tabHasFilter(activeTab) && (
+                          <span
+                            aria-hidden
+                            title='Filter or sort applied'
+                            style={{
+                              position: 'absolute',
+                              top: -3,
+                              right: -4,
+                              width: 9,
+                              height: 9,
+                              borderRadius: '50%',
+                              background: isLight ? '#356FEE' : '#20BDFF',
+                            }}
+                          />
+                        )}
 
-                        </span>
+                        </button>
                       </form>
                     </div>
                     {isFilterOpen &&
@@ -783,7 +789,9 @@ const CompaniesList = () => {
 
                 {/* Filter Section */}
                 <div className='col-lg-12'>
+                  {/* Closed = only faded out: keep Tab from its hidden buttons. */}
                   <div
+                    inert={!isFilterOpen}
                     className={`${styleSheet.filter_section} ${
                       isFilterOpen
                         ? styleSheet.filter_section_open
@@ -793,7 +801,7 @@ const CompaniesList = () => {
                     {/* Filter button + inline Sort chip */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
                       <FilterSortTrigger
-                        count={selectedIndustries.length > 0 ? 1 : 0}
+                        count={selectedIndustries.length}
                         onClick={() => setShowFiltersModal(true)}
                       />
                       <SortByPills
@@ -824,6 +832,16 @@ const CompaniesList = () => {
                   </div>
                 </div>
 
+                {sortNotApplied && (
+                  <p
+                    role='status'
+                    className='mb-2 text-sm'
+                    style={{ color: isLight ? '#555' : '#A0AEC0' }}
+                  >
+                    Too many companies to sort by name. Search or filter to narrow the list.
+                  </p>
+                )}
+
                 <div className={styles.jobListing_job_list} ref={setScrollContainer}>
                   {(activeTab === 'all' ? companiesLoading : followingsLoading) ? (
                     <>
@@ -831,7 +849,7 @@ const CompaniesList = () => {
                       <JobCardSkeleton />
                       <JobCardSkeleton />
                     </>
-                  ) : (activeTab === 'all' ? companiesError : followingsError) ? (
+                  ) : (activeTab === 'all' ? companiesFailed : followingsFailed) ? (
                     <div className='text-center py-8 text-red-400'>
                       Failed to load companies
                     </div>
@@ -884,7 +902,20 @@ const CompaniesList = () => {
                               className={styles.jobListing_job_item_title}
                               style={isLight ? { color: '#040F1F' } : undefined}
                             >
-                              {company.name}
+                              {/* The card's click covers the rest of it; this is the
+                                  way in for the keyboard and for a new tab. No
+                                  prefetch: a list would load a page per card. */}
+                              <Link
+                                href={`/company/${company.id}`}
+                                prefetch={false}
+                                onClick={e => {
+                                  e.stopPropagation()
+                                  saveBeforeNavigate()
+                                }}
+                                className='rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#20BDFF]'
+                              >
+                                {company.name}
+                              </Link>
                             </h3>
                             {company.address && (isLight ? (
                               <p
@@ -927,19 +958,14 @@ const CompaniesList = () => {
                               {company.address}
                             </p>
                             ))}
-                            <p
-                              style={isLight ? { color: '#040F1F' } : {color: '#A0AEC0'}}
-                              className={styles.jobListing_job_item_description}
-                            >
-                              {company.description
-                                ? `${sliceWords(toPlainText(company.description))}${
-                                    toPlainText(company.description).split(' ')
-                                      .length > 7
-                                      ? '...'
-                                      : ''
-                                  }`
-                                : ''}
-                            </p>
+                            {companySummary(company.description) && (
+                              <p
+                                style={isLight ? { color: '#040F1F' } : {color: '#A0AEC0'}}
+                                className={styles.jobListing_job_item_description}
+                              >
+                                {companySummary(company.description)}
+                              </p>
+                            )}
                           </div>
                           </div>
 
@@ -951,23 +977,17 @@ const CompaniesList = () => {
                                 company.follow_status
                               )
                             }
-                            disabled={isFollowPending(company.id)}
+                            disabled={Boolean(pendingFollow(company.id))}
                             className={isLight
                               ? company.follow_status ? 'light-applied-btn' : 'light-apply-btn'
                               : `${mainstyles.jobDetails_job_item_btns} ${company.follow_status ? 'apply-btn' : 'btn-gradient'}`}
                           >
-                            {/* `follow_status` is already flipped optimistically
-                                by onMutate, so it drives both the in-flight and
-                                settled labels. Deriving the loading text from
-                                `pendingAction` instead meant the label depended
-                                on a second state that clears independently of
-                                `isPending`. */}
-                            {company.follow_status
-                              ? isFollowPending(company.id)
-                                ? 'Following...'
-                                : 'Following'
-                              : isFollowPending(company.id)
-                              ? 'Unfollowing...'
+                            {pendingFollow(company.id)
+                              ? pendingFollow(company.id)?.wasFollowing
+                                ? 'Unfollowing...'
+                                : 'Following...'
+                              : company.follow_status
+                              ? 'Following'
                               : 'Follow'}
                           </button>
                         </div>
@@ -981,6 +1001,15 @@ const CompaniesList = () => {
                         <div className='flex items-center justify-center py-6'>
                           <div className='animate-spin rounded-full h-6 w-6 border-b-2 border-blue-500'></div>
                         </div>
+                      )}
+                      {nextPageFailed && (
+                        <LoadMoreError
+                          message={getRequestErrorMessage(
+                            nextPagePaused ? null : companiesError,
+                            'More companies could not be loaded.',
+                          )}
+                          onRetry={loadNextPage}
+                        />
                       )}
                     </div>
                   )}

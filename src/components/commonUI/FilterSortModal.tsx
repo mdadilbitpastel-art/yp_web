@@ -81,6 +81,11 @@ const FilterSortModal: React.FC<FilterSortModalProps> = ({
       setPending(Object.fromEntries(filters.map(f => [f.key, f.selectedValues])))
       setQueries({})
       setTimeout(() => closeBtnRef.current?.focus(), 0)
+      // Closing gives the focus back to the button that opened the pop-up.
+      const opener = document.activeElement
+      return () => {
+        if (opener instanceof HTMLElement) opener.focus()
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
@@ -337,7 +342,10 @@ const FilterSortModal: React.FC<FilterSortModalProps> = ({
                           // Escape clears the field first; only a second press
                           // should fall through and close the modal.
                           if (e.key === 'Escape' && queries[section.key]) {
-                            e.stopPropagation()
+                            // The native one: React listens on `document`, like the
+                            // modal's own handler, which stopPropagation() does
+                            // not keep from running.
+                            e.nativeEvent.stopImmediatePropagation()
                             clearQuery(section.key)
                           }
                         }}
@@ -416,7 +424,14 @@ const FilterSortModal: React.FC<FilterSortModalProps> = ({
                               key={opt.value}
                               role="option"
                               aria-selected={selected}
+                              tabIndex={0}
+                              className='focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#20BDFF]'
                               onClick={() => toggleFilterValue(section.key, opt.value)}
+                              onKeyDown={e => {
+                                if (e.key !== 'Enter' && e.key !== ' ') return
+                                e.preventDefault()
+                                toggleFilterValue(section.key, opt.value)
+                              }}
                               onMouseEnter={e => {
                                 if (!selected)
                                   (e.currentTarget as HTMLDivElement).style.background =

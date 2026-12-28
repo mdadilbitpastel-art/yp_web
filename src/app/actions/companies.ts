@@ -69,6 +69,9 @@ export async function followCompanyAction(payload: CompanyFollowPayload) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await api.post<any>(EP.followCompany, payload, {
     auth: "strict",
+    // The endpoint toggles: repeating a call whose answer got lost would
+    // unfollow again.
+    retries: 0,
   });
   if (res.status === "OK") {
     revalidatePath("/companies");

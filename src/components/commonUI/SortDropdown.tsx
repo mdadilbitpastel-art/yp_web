@@ -29,6 +29,7 @@ const SortDropdown: React.FC<SortDropdownProps> = ({
   const [open, setOpen] = React.useState(false)
   const wrapperRef = React.useRef<HTMLDivElement | null>(null)
   const panelRef = React.useRef<HTMLDivElement | null>(null)
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null)
   const [panelPos, setPanelPos] = React.useState<{ top: number; left: number } | null>(null)
 
   const updatePanelPos = React.useCallback(() => {
@@ -61,6 +62,22 @@ const SortDropdown: React.FC<SortDropdownProps> = ({
     return () => document.removeEventListener('mousedown', handler)
   }, [open])
 
+  // The panel sits at the end of the page, far from the button: bring the
+  // keyboard to it, and back to the button on close.
+  const panelShown = open && mounted && panelPos !== null
+  React.useEffect(() => {
+    if (!panelShown) return
+    const option = (selector: string) =>
+      panelRef.current?.querySelector<HTMLElement>(selector)
+    const first = option('[aria-selected="true"]') ?? option('[role="option"]')
+    first?.focus({ preventScroll: true })
+  }, [panelShown])
+
+  const closeToTrigger = () => {
+    setOpen(false)
+    triggerRef.current?.focus({ preventScroll: true })
+  }
+
   const accent = isLight ? '#356FEE' : '#20BDFF'
   const accentTint = isLight ? 'rgba(53,111,238,0.08)' : 'rgba(32,189,255,0.08)'
   const panelBg = isLight ? '#F4F6FF' : 'rgba(29,47,71,1)'
@@ -82,6 +99,7 @@ const SortDropdown: React.FC<SortDropdownProps> = ({
   return (
     <div ref={wrapperRef} style={{ position: 'relative', display: 'inline-block' }}>
       <button
+        ref={triggerRef}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -122,6 +140,9 @@ const SortDropdown: React.FC<SortDropdownProps> = ({
         <div
           ref={panelRef}
           role="dialog"
+          onKeyDown={e => {
+            if (e.key === 'Escape') closeToTrigger()
+          }}
           style={{
             position: 'fixed',
             top: panelPos.top,
@@ -159,9 +180,17 @@ const SortDropdown: React.FC<SortDropdownProps> = ({
                     key={opt.value}
                     role="option"
                     aria-selected={active}
+                    tabIndex={0}
+                    className="focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#20BDFF]"
                     onClick={() => {
                       onChange(opt.value)
-                      setOpen(false)
+                      closeToTrigger()
+                    }}
+                    onKeyDown={e => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      e.preventDefault()
+                      onChange(opt.value)
+                      closeToTrigger()
                     }}
                     onMouseEnter={e => {
                       if (!active) (e.currentTarget as HTMLDivElement).style.background = rowHoverBg
